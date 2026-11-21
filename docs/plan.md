@@ -1,0 +1,105 @@
+# AutoDark: implementation plan
+
+Builds the design in `docs/design.md`. Each phase ends in something that can be checked on its own. Phase 2 stops for the owner's approval of the icon look before any UI or helper work starts.
+
+## Conventions (same as Lector and Spyglass)
+
+- XcodeGen `project.yml` at the root; the Xcode project is generated, not committed by hand.
+- Shared code in a local Swift package `AutoDarkKit/` (like `LectorKit/`), tested with `swift test`.
+- Bundle ID prefix `com.magicelklabs`, team `V8K8L3ZSD5`, Swift 6, deployment target macOS 26.0.
+- Sparkle 2.9.5+, appcast attached to every GitHub release.
+- Unsandboxed, Developer ID, notarized. License PolyForm Shield 1.0.0.
+- Tests never touch real apps: every write test runs on app copies in a temp folder.
+
+## Layout
+
+```
+autodark/
+  project.yml
+  App/                  SwiftUI app
+  Helper/               privileged daemon
+  PlateHost/            tiny valid app with a transparent icon (bundled as a resource)
+  AutoDarkKit/
+    Package.swift
+    Sources/AutoDarkKit/
+      Icns/             IcnsReader, IcnsBuilder
+      Scan/             Scanner, NativeDarkDetector (CUICatalog), RenderCompareDetector
+      Plate/            PlateCapture, PlateCache
+      Generate/         LogoExtractor, ContrastFixer, ShadowRenderer, DarkGenerator, QualityCheck
+      Apply/            CustomIconWriter, DockRefresher
+      State/            StateStore, AppRecord
+      XPC/              HelperProtocol, CallerValidator
+    Sources/autodark-cli/  developer tool: scan, generate, sheet, apply, revert
+    Tests/AutoDarkKitTests/
+  docs/
+```
+
+## Phase 1: icon file plumbing
+
+1. **Package skeleton.** `AutoDarkKit/Package.swift` with the library, the `autodark-cli` executable and the test target.
+2. **IcnsReader.** Parse an icns into typed entries, including a nested `0xFDD92FA8` dark set. Load the best light source at 1024 px from an app: `CFBundleIconFile` icns, or the `CFBundleIconName` image from `Assets.car` through `NSWorkspace`/`NSImage` in Light appearance.
+3. **IcnsBuilder.** Write light entries `ic07–ic14` plus the dark set in `0xFDD92FA8`, matching Apple's layout (bare entries).
+   - Test: build, then read back with IcnsReader; the dark slot is present and parses. Compare the structure with `CoreTypes.bundle/.../TrashIcon.icns`.
+4. **CustomIconWriter** (Kit code, run as the user in tests): write `Icon\r` with the `'icns'` resource ID -16455 (resource fork written directly, no `Rez` dependency), set the `kHasCustomIcon` flag on the bundle and the invisible flag on `Icon\r`, touch the bundle. Save any existing custom icon first. `revert` deletes or restores.
+   - Integration test on a temp copy of a test app: after apply, `NSWorkspace.icon(forFile:)` in Light and Dark gives the light and dark colours; after revert, the original. Restoring a previous custom icon is covered too.
+
+**Check:** `swift test` passes; `autodark-cli apply --icns test.icns <copy.app>` switches in Finder.
+
+## Phase 2: dark icon generation and the comparison sheet
+
+1. **PlateHost.** A minimal valid app bundle (real executable, transparent icns) built as a separate target and embedded in the app's resources.
+2. **PlateCapture.** Copy PlateHost to a temp folder, register it with LaunchServices, render `NSWorkspace.icon(forFile:)` in `darkAqua` at 16–1024 px, unregister and delete it. Produce the plate bitmaps and the plate mask.
+   - **PlateCache:** stores them under the app's caches folder, keyed by `ProductBuildVersion`.
+   - Test: the captured plate equals a fresh render of macOS's own darkening of an icns-only app on the plate area (0 differing pixels along the plate).
+3. **LogoExtractor.** Estimate the light plate colour from the edge band and mask the logo. Handle the no-plate case (whole opaque shape). Map the logo into the system plate's content area, keeping its position and proportions.
+4. **ContrastFixer.** Per connected logo region, measure contrast against the plate; lighten regions below the threshold, keep the rest.
+5. **ShadowRenderer.** Soft drop shadow under the logo. Tune it against Spyglass and Lector rendered in Dark (their Icon Composer shadow).
+6. **DarkGenerator + QualityCheck.** Composite at every size and score logo coverage, contrast and edge artifacts; mark failures `needsReview` with a reason.
+7. **`autodark-cli sheet`.** Scan, generate dark icons for every eligible app, and write a PNG sheet: light icon, generated dark icon, and macOS's current generic dark icon per app, plus the `needsReview` reasons. Writes nothing to any app.
+
+**Check, and stop:** show the sheet for the 19 eligible apps to the owner. Tune until the owner approves the look. Nothing below starts before that.
+
+## Phase 3: scanning
+
+1. **NativeDarkDetector.** Load CoreUI's `CUICatalog` at runtime (`dlopen`, no link-time dependency) and look for a dark-appearance rendition of `CFBundleIconName`.
+2. **RenderCompareDetector.** The fallback when CoreUI won't load: compare the app's Dark render with macOS's generic darkening of its Light icon.
+3. **Scanner.** Classify apps in `/Applications` and `~/Applications` (one folder deep) as `nativeDark`, `needsDark`, `hasCustomIcon` or `applied`; skip system apps.
+   - Test: on this Mac the result matches the survey (31 native dark, 19 eligible) with and without the CoreUI path.
+
+**Check:** `autodark-cli scan` prints the four groups.
+
+## Phase 4: privileged helper
+
+1. **XPC protocol** in Kit: `apply`, `revert`, `revertAll`, `status`, `setAutoMode`.
+2. **CallerValidator.** Accept only callers signed by team `V8K8L3ZSD5` with the app's bundle ID.
+3. **Helper target.** `SMAppService.daemon` plist in `Contents/Library/LaunchDaemons`; the binary runs CustomIconWriter as root.
+4. **StateStore.** JSON in `/Library/Application Support/AutoDark/`: bundle ID, path, light icon hash, applied icns hash, saved previous custom icon, opt-in.
+5. **DockRefresher.** Clear the Dock icon cache and relaunch the Dock once per batch.
+6. **AppWatcher.** FSEvents on the scanned folders. Re-apply when an applied app's custom icon disappears, regenerating when the light icon changed. Auto mode: generate and apply new `needsDark` apps (not `needsReview`) and post a notification with Undo, sent to the app.
+   - Integration test: replace a temp app copy with a fresh copy (simulated update) and the icon comes back within seconds.
+
+**Check:** the helper installs on approval; apply, revert and simulated-update re-apply work on temp app copies.
+
+## Phase 5: app UI
+
+Read `native-mac-ui-rules` and `macos-settings-ui` first; review screens with `ui-board`.
+
+1. **Welcome and helper approval:** open System Settings › Login Items and poll `SMAppService.status` until approved.
+2. **Review list:** light and dark icon pairs, a Light/Dark preview toggle, checkboxes (`needsReview` unchecked with its reason), Include for custom-icon apps, and an Apply button with a Dock refresh note. Progress while generating.
+3. **Main window:** tabs Applied, Not applied, Already dark; Revert per app; errors shown on each row.
+4. **Settings:** handle new apps automatically, launch at login, check for updates (Sparkle), Revert all.
+5. **App icon** (`app-icon-composer` skill) once the name is final.
+
+**Check:** the full first run works on this Mac with real apps, after the owner OKs applying to them.
+
+## Phase 6: verification and release
+
+1. **On this Mac (ask first):** the Dock shows the dark icons, with the Dock visible for a moment. Also check how the Tinted and Clear icon styles look.
+2. **macOS 26 in UTM:** install, apply, switch Light/Dark, check Finder and the Dock, simulate an update, Revert all.
+3. **Release** with the `macos-release` skill: Developer ID, notarization, DMG, Sparkle appcast, Homebrew cask, and a page on magicelklabs.com.
+
+## Waiting on the owner
+
+- After phase 2: approve the icon look.
+- Before phase 5's real-app check and phase 6.1: OK to apply to real apps and to show the Dock.
+- Before release: pricing, final name and icon.
