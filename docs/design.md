@@ -1,0 +1,111 @@
+# AutoDark: design
+
+Working name. Status: approved design, not built yet.
+
+## Goal
+
+A Magicelk Labs macOS app that finds installed apps with no native dark icon and gives each one a dark icon that looks like the developer shipped it: the app's own logo on the exact plate macOS uses for dark icons. It works like Replacicon: it never edits the app bundle, it sets a Finder custom icon on it.
+
+Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notarized, Sparkle, Homebrew cask, page on magicelklabs.com).
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| How icons are applied | Finder custom icon (`Icon\r` file with an `'icns'` resource, ID -16455, plus the custom-icon Finder flag), written by a privileged helper. App bundles and signatures are never modified. |
+| How light/dark switching works | One icns per app, with the dark set embedded in the `0xFDD92FA8` slot. macOS switches it automatically; nothing runs on appearance change. |
+| How dark icons are made | Automatically and locally from the light icon. No AI, no network. |
+| Dark plate | Rendered by macOS itself at runtime, never hard-coded. |
+| Who decides | First run: user reviews and applies. Setting: handle newly installed apps automatically (off by default). |
+| Apps with an existing custom icon | Skipped by default; user can opt in per app. The existing custom icon becomes the base, and Revert restores it. |
+| Private API | CoreUI `CUICatalog` is used to detect native dark icons in `Assets.car`. Approved by the owner. |
+| Pricing | Open; see Open decisions. |
+
+## Verified facts (tested on macOS 27.3, 2026-11-20/21)
+
+1. A custom icon whose icns carries an embedded dark set in the `0xFDD92FA8` slot switches between Light and Dark in Finder, and `NSWorkspace.icon(forFile:)` returns the matching version per appearance.
+2. `NSWorkspace.setIcon(_:forFile:)` re-encodes the image and drops the dark slot. The resource fork has to be written with the raw icns bytes.
+3. Apple's own icns files (`CoreTypes.bundle/.../TrashIcon.icns` and others) store the dark set as bare entries (no `icns` header) inside the `0xFDD92FA8` entry. AutoDark uses the same layout.
+4. A copy of a real app given a fully transparent icon renders, in Dark, as the bare system plate. It matched macOS's automatic darkening of dosbox exactly (0 differing pixels out of 1,536 sampled), and matched Spyglass's Icon Composer plate within 4/255 (differences only in the glyph shadow).
+5. An empty bundle without an executable renders with a "can't open" badge instead, so the plate capture must use a valid app bundle.
+
+Not yet verified: the Dock showing the dark custom icon (the Dock was hidden during testing), and Tinted/Clear icon styles.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[AutoDark.app<br/>SwiftUI] --> Kit
+  Helper[Privileged helper<br/>SMAppService daemon] --> Kit
+  Kit[AutoDarkKit framework] --> Scan[Scanner]
+  Kit --> Plate[PlateCapture]
+  Kit --> Gen[DarkGenerator]
+  Kit --> Icns[IcnsBuilder]
+  UI -- XPC: apply / revert / status --> Helper
+  Helper --> Writer[CustomIconWriter]
+  Helper --> Watch[AppWatcher, FSEvents]
+  Helper --> Store[(StateStore)]
+```
+
+### AutoDarkKit (shared framework, no UI)
+
+- **Scanner.** Scans `/Applications` and `~/Applications` (top level and one folder deep). Classifies each app as:
+  - `nativeDark`: `Assets.car` contains a dark-appearance rendition for `CFBundleIconName` (read with `CUICatalog`). If `CUICatalog` fails to load, fallback: render the app icon in Light and Dark and treat it as native dark if the Dark render is not the system's generic darkening of the Light icon.
+  - `needsDark`: no native dark icon, no custom icon.
+  - `hasCustomIcon`: has a custom icon not written by AutoDark.
+  - `applied`: has an AutoDark custom icon (matched by hash in StateStore).
+  - Skips Apple system apps and anything not an `.app` bundle.
+- **PlateCapture.** Holds a tiny bundled valid app (a "plate host") with a fully transparent icns. Copies it to a temp folder, registers it, renders `NSWorkspace.icon(forFile:)` in `darkAqua` at 16, 32, 64, 128, 256, 512 and 1024 px, and caches the bitmaps per OS build (`ProductBuildVersion`). The cache is rebuilt after every macOS update. Also derives the plate mask (alpha) from these renders.
+- **DarkGenerator.** Input: the light icon at 1024 px (from the app's icns or `Assets.car`, or the user's existing custom icon when opted in). Steps:
+  1. Separate the plate from the logo: estimate the light icon's plate colour from its edge band, and mark as logo every pixel inside the plate mask that differs from it beyond a threshold. Icons with no plate (free-standing shape) take the whole opaque shape as the logo.
+  2. Scale the logo to fit the system plate's content area, matching the light icon's logo position and proportions.
+  3. Contrast check per logo region against the plate. Regions that are too dark to read (for example a black glyph) are lightened toward white; others keep their colours.
+  4. Add a soft drop shadow under the logo matching the Icon Composer default look.
+  5. Composite onto the captured plate at every size.
+  6. Quality check: logo coverage, contrast and edge artifacts. A failure marks the result `needsReview` (never auto-applied).
+- **IcnsBuilder.** Writes `ic07, ic08, ic09, ic10, ic11, ic12, ic13, ic14` from the light source plus a `0xFDD92FA8` entry holding the same types for the dark set (bare entries, as Apple does).
+
+### Privileged helper
+
+- Installed with `SMAppService.daemon`; the user approves it once in System Settings › Login Items.
+- XPC interface: `apply(apps)`, `revert(apps)`, `revertAll()`, `status()`, `setAutoMode(Bool)`. Callers are verified by code signature (Team ID).
+- **CustomIconWriter.** Writes `<App>.app/Icon\r` with the icns as an `'icns'` resource ID -16455 in the resource fork, sets the `kHasCustomIcon` Finder flag on the bundle and the invisible flag on `Icon\r`, then touches the bundle. Before writing, saves any existing custom icon to the store. Revert deletes `Icon\r` and clears the flag, or restores the saved custom icon.
+- **Dock refresh.** After a batch: clear the Dock icon cache and relaunch the Dock once, same as Replacicon.
+- **AppWatcher.** FSEvents on the scanned folders. When an applied app's custom icon disappears (app update), regenerate if the light icon changed, then re-apply. In auto mode, new `needsDark` apps are generated and applied (unless `needsReview`) and a notification with Undo is posted.
+- **StateStore.** JSON in `/Library/Application Support/AutoDark/`: per app the bundle ID, path, light icon hash, applied icns hash, saved previous custom icon, opt-in status.
+
+## UI
+
+- **First run:** welcome, then helper approval (the app opens the right Settings pane and waits), then the review list.
+- **Review list:** light icon and dark icon side by side, a Light/Dark preview toggle, a checkbox per app (checked by default, unchecked for `needsReview` with the reason), custom-icon apps greyed with an Include button, and an Apply button. A note says the Dock will refresh.
+- **Main window:** tabs Applied, Not applied, Already dark. Revert per app.
+- **Settings:** handle new apps automatically, launch at login, check for updates, Revert all.
+- No menu bar item in version 1.
+- Follows the native-mac-ui-rules and macos-settings-ui conventions.
+
+## Error handling
+
+- Never write inside the app bundle's `Contents`. A failed write leaves the app with its normal icon and shows the error on that row.
+- Plate capture failure: no dark icons are produced, and the app shows an error rather than guessing a plate.
+- `CUICatalog` failure: use the render-compare fallback, and log it.
+- Apps on read-only volumes or owned by another user are listed as not supported.
+
+## Testing
+
+1. **Comparison sheet** before building the UI: run DarkGenerator on all 19 eligible apps on the owner's Mac and show light/dark pairs. Owner approves the look.
+2. **Unit tests:** IcnsBuilder round-trip (dark slot present and parseable), plate/logo separation on fixture icons, contrast fix.
+3. **Integration tests** on throwaway app copies in a temp folder: write, read back through `NSWorkspace.icon(forFile:)` in both appearances, Revert, restore of a previous custom icon, re-apply after replacing the bundle.
+4. **Manual release check on macOS 27 and macOS 26 (UTM VM):** apply, switch Light/Dark, check Finder and the Dock, update an app and confirm re-apply, Revert, Revert all.
+5. Confirm Dock behaviour on this Mac (needs a moment with the Dock visible; ask the owner first).
+
+## Out of scope for version 1
+
+- Tinted and Clear icon styles (the system handles custom icons as it does).
+- A per-app editor.
+- AI-generated icons.
+- App Store distribution.
+
+## Open decisions
+
+- Pricing (free, paid with Gumroad license, or free core plus Pro).
+- Final app name and icon.
