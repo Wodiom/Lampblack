@@ -1,0 +1,167 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+@testable import AutoDarkKit
+
+/// Synthetic light icons in the macOS layout: a 824 px squircle plate centred on a 1024 canvas.
+enum SyntheticIcon {
+    static let plateRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+
+    static func make(plate: CGColor?, draw: (CGContext) -> Void) -> CGImage {
+        let ctx = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        if let plate {
+            ctx.setFillColor(plate)
+            ctx.addPath(CGPath(roundedRect: plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil))
+            ctx.fillPath()
+        }
+        draw(ctx)
+        return ctx.makeImage()!
+    }
+
+    static func disc(_ ctx: CGContext, _ color: CGColor, radius: CGFloat = 200) {
+        ctx.setFillColor(color)
+        ctx.fillEllipse(in: CGRect(x: 512 - radius, y: 512 - radius, width: radius * 2, height: radius * 2))
+    }
+
+    static let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    static let black = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+    static let red = CGColor(srgbRed: 0.9, green: 0.1, blue: 0.1, alpha: 1)
+}
+
+struct Pixel {
+    let r, g, b, a: Double
+    var luminance: Double { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+}
+
+func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
+    let c = NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+    return Pixel(r: c.redComponent, g: c.greenComponent, b: c.blueComponent, a: c.alphaComponent)
+}
+
+@Suite(.serialized) struct DarkGeneratorTests {
+    static let plate = try! PlateCapture.capture()
+    let generator = DarkGenerator(plate: DarkGeneratorTests.plate)
+
+    @Test func plateAreaIsTheSystemPlateExactly() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.red, radius: 120) }
+        let dark = try generator.generate(light: light)
+        let out = try #require(dark.image(pixels: 512))
+        let system = try #require(Self.plate.image(pixels: 512))
+
+        // A point on the plate well away from the logo.
+        for (x, y) in [(256, 80), (90, 256), (256, 430), (420, 256)] {
+            let a = pixel(out, x, y), b = pixel(system, x, y)
+            #expect(abs(a.r - b.r) < 0.01 && abs(a.g - b.g) < 0.01 && abs(a.b - b.b) < 0.01, "at \(x),\(y)")
+        }
+    }
+
+    @Test func colouredLogoKeepsItsColour() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.red) }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let c = pixel(out, 512, 512)
+        #expect(c.r > 0.8 && c.g < 0.2 && c.b < 0.2)
+    }
+
+    @Test func blackLogoIsLightenedToStayVisible() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.black) }
+        let dark = try generator.generate(light: light)
+        let out = try #require(dark.image(pixels: 1024))
+        #expect(pixel(out, 512, 512).luminance > 0.7)
+        #expect(dark.needsReview == nil)
+    }
+
+    @Test func iconWithoutPlateGoesOnTheSystemPlate() throws {
+        let light = SyntheticIcon.make(plate: nil) { SyntheticIcon.disc($0, SyntheticIcon.red, radius: 400) }
+        let out = try #require(try generator.generate(light: light).image(pixels: 512))
+        let system = try #require(Self.plate.image(pixels: 512))
+        let center = pixel(out, 256, 256)
+        #expect(center.r > 0.8 && center.g < 0.2)
+        // Between the shape and the plate's top edge is plate: not red, not transparent.
+        let corner = pixel(out, 256, 70), plateCorner = pixel(system, 256, 70)
+        #expect(abs(corner.r - plateCorner.r) < 0.02 && corner.a > 0.99)
+    }
+
+    @Test func noisyPlateNeedsReview() throws {
+        var rng = SystemRandomNumberGenerator()
+        // A textured plate that still has the rounded plate outline.
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            ctx.addPath(CGPath(roundedRect: SyntheticIcon.plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil))
+            ctx.clip()
+            for _ in 0..<4000 {
+                ctx.setFillColor(CGColor(srgbRed: .random(in: 0...1, using: &rng), green: .random(in: 0...1, using: &rng),
+                                         blue: .random(in: 0...1, using: &rng), alpha: 1))
+                ctx.fill(CGRect(x: .random(in: 100...900, using: &rng), y: .random(in: 100...900, using: &rng), width: 24, height: 24))
+            }
+        }
+        #expect(try generator.generate(light: light).needsReview != nil)
+    }
+
+    @Test func producesEveryIcnsSize() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.red) }
+        let dark = try generator.generate(light: light)
+        for (_, pixels) in IcnsBuilder.sizeTypes {
+            #expect(dark.image(pixels: pixels)?.width == pixels)
+        }
+    }
+
+    @Test func squareArtWithoutRoundedCornersIsTreatedAsAShape() throws {
+        // Pixel-art style: a hard-cornered square filling the canvas, no squircle plate.
+        let light = SyntheticIcon.make(plate: nil) { ctx in
+            ctx.setFillColor(SyntheticIcon.white)
+            ctx.fill(CGRect(x: 60, y: 60, width: 904, height: 904))
+            SyntheticIcon.disc(ctx, SyntheticIcon.red, radius: 150)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 512))
+        // The white square is kept as part of the shape, scaled into the plate.
+        let c = pixel(out, 256, 120)
+        #expect(c.luminance > 0.8)
+    }
+
+    @Test func curvedGradientPlateLeavesNoTraces() throws {
+        // A diagonal three-stop gradient plate, like Canva's, with a white logo.
+        let light = SyntheticIcon.make(plate: nil) { ctx in
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: SyntheticIcon.plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil))
+            ctx.clip()
+            let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [
+                CGColor(srgbRed: 0.0, green: 0.8, blue: 0.8, alpha: 1), CGColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 1),
+                CGColor(srgbRed: 0.5, green: 0.2, blue: 0.9, alpha: 1),
+            ] as CFArray, locations: [0, 0.6, 1])!
+            ctx.drawLinearGradient(g, start: CGPoint(x: 100, y: 924), end: CGPoint(x: 924, y: 100), options: [])
+            ctx.restoreGState()
+            SyntheticIcon.disc(ctx, SyntheticIcon.white, radius: 150)
+        }
+        let dark = try generator.generate(light: light)
+        let out = try #require(dark.image(pixels: 512))
+        let system = try #require(Self.plate.image(pixels: 512))
+        for (x, y) in [(80, 120), (120, 80), (430, 400), (400, 440), (256, 60), (60, 256)] {
+            let a = pixel(out, x, y), b = pixel(system, x, y)
+            #expect(max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) < 0.03, "at \(x),\(y)")
+        }
+        #expect(pixel(out, 256, 256).luminance > 0.9)
+    }
+
+    @Test func darkShadingInsideALightLogoIsKept() throws {
+        // A light grey logo with a black stripe through it: the stripe reads against the logo.
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.75, green: 0.75, blue: 0.8, alpha: 1), radius: 250)
+            ctx.setFillColor(SyntheticIcon.black)
+            ctx.fill(CGRect(x: 300, y: 495, width: 424, height: 34))
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        #expect(pixel(out, 512, 512).luminance < 0.2)
+    }
+
+    @Test func legacyIcnsFormatsLoad() throws {
+        // MakePDF.icns only has the old run-length entries (is32, il32 and masks).
+        let folder = try TempFolder()
+        let legacy = try Data(contentsOf: URL(fileURLWithPath: "/System/Library/Image Capture/Automatic Tasks/MakePDF.app/Contents/Resources/MakePDF.icns"))
+        let app = try TestApp.make(iconIcns: legacy, in: folder.url)
+        let image = try AppIconSource.originalLightIcon(of: app.url)
+        #expect(image.width == 1024)
+        #expect(TestImages.centerColor(of: image) != .other || pixel(image, 512, 512).a > 0)
+    }
+}

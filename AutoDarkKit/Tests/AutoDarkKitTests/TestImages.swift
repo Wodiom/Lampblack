@@ -4,12 +4,12 @@ import CoreGraphics
 enum Dominant: Equatable { case red, green, blue, other }
 
 enum TestImages {
-    static func solid(red: CGFloat, green: CGFloat, blue: CGFloat, size: Int = 1024) -> CGImage {
+    static func solid(red: CGFloat, green: CGFloat, blue: CGFloat, size: Int = 1024, insetFraction: CGFloat = 0.1) -> CGImage {
         let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
-        let inset = CGFloat(size) / 10
+        let inset = CGFloat(size) * insetFraction
         ctx.addPath(CGPath(roundedRect: CGRect(x: inset, y: inset, width: CGFloat(size) - 2 * inset, height: CGFloat(size) - 2 * inset),
                            cornerWidth: CGFloat(size) / 5, cornerHeight: CGFloat(size) / 5, transform: nil))
         ctx.fillPath()

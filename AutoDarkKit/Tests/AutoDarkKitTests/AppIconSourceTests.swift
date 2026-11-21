@@ -22,6 +22,22 @@ import Testing
         #expect(image.width == 1024)
     }
 
+    @Test func followsWrappedBundleOfiPhoneApps() throws {
+        // iPhone and iPad apps on a Mac: Game.app/WrappedBundle -> Wrapper/Game.app
+        let folder = try TempFolder()
+        let outer = folder.url.appendingPathComponent("Game.app")
+        let wrapper = outer.appendingPathComponent("Wrapper")
+        try FileManager.default.createDirectory(at: wrapper, withIntermediateDirectories: true)
+        let green = TestImages.solid(red: 0, green: 1, blue: 0)
+        _ = try TestApp.make(iconIcns: IcnsBuilder.build(light: green, dark: green), in: wrapper, name: "Game")
+        try FileManager.default.createSymbolicLink(atPath: outer.appendingPathComponent("WrappedBundle").path,
+                                                   withDestinationPath: "Wrapper/Game.app")
+
+        let image = try AppIconSource.originalLightIcon(of: outer)
+
+        #expect(TestImages.centerColor(of: image) == .green)
+    }
+
     @Test func customIconSourceReadsResourceFork() throws {
         let folder = try TempFolder()
         let green = TestImages.solid(red: 0, green: 1, blue: 0)

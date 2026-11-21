@@ -13,18 +13,34 @@ public enum AppIconSource {
 
     /// The icon the developer shipped, ignoring any custom icon on the bundle:
     /// the `CFBundleIconFile` icns, or else the `CFBundleIconName` asset drawn in Light.
+    /// iPhone and iPad apps are read from the bundle their `WrappedBundle` link points to.
     public static func originalLightIcon(of app: URL) throws -> CGImage {
-        guard let bundle = Bundle(url: app) else { throw AppIconSourceError.noIcon(app.path) }
+        let wrapped = wrappedBundle(of: app)
+        guard let bundle = Bundle(url: wrapped ?? app) else { throw AppIconSourceError.noIcon(app.path) }
         if let file = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
-           let url = bundle.url(forResource: (file as NSString).deletingPathExtension, withExtension: "icns"),
-           let image = try? IcnsFile(data: Data(contentsOf: url)).largestImage() {
-            return try IcnsBuilder.scaled(image, to: sourcePixels)
+           let url = bundle.url(forResource: (file as NSString).deletingPathExtension, withExtension: "icns") {
+            if let image = try? IcnsFile(data: Data(contentsOf: url)).largestImage() {
+                return try IcnsBuilder.scaled(image, to: sourcePixels)
+            }
+            // Old icns files hold only run-length entries (is32, il32, it32), which ImageIO
+            // can't read one by one but NSImage can.
+            if let image = NSImage(contentsOf: url) { return try render(image) }
         }
         if let name = bundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String,
            let image = bundle.image(forResource: name) {
             return try render(image)
         }
+        // iOS bundles name their icon under CFBundleIcons in ways AppKit can't load, and asking
+        // for the inner bundle's icon gets a "can't open" badge. The outer app's icon is right,
+        // as long as it has no custom icon (custom icons go through customLightIcon).
+        if wrapped != nil, !CustomIconWriter.hasCustomIcon(app) { return try render(NSWorkspace.shared.icon(forFile: app.path)) }
         throw AppIconSourceError.noIcon(app.path)
+    }
+
+    static func wrappedBundle(of app: URL) -> URL? {
+        let link = app.appendingPathComponent("WrappedBundle")
+        guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path) else { return nil }
+        return (target.hasPrefix("/") ? URL(fileURLWithPath: target) : app.appendingPathComponent(target)).standardizedFileURL
     }
 
     /// The light image of a custom icon already on the bundle (one the user set, not AutoDark).
