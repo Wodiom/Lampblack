@@ -9,8 +9,6 @@ struct ExtractedLogo {
     /// Set when the light icon's own plate couldn't be modelled cleanly.
     var problem: String?
     let hadPlate: Bool
-    /// The light icon's own plate is already dark, so macOS shows it fine in Dark mode.
-    var alreadyDark = false
 }
 
 /// Splits a light icon into plate and logo.
@@ -32,8 +30,11 @@ enum LogoExtractor {
     /// Logo pixels this close to the plate edge are faded out: they are leftovers of the light
     /// plate's rim, not logo.
     static let edgeFade = 18
-    /// Plates darker than this (relative luminance) already suit Dark mode.
-    static let alreadyDarkLuminance: Float = 0.06
+    /// Grey shading on a grey or white plate: the plate colour scaled by this much. Kept narrow,
+    /// since a mid-grey logo on white is the plate colour scaled too.
+    static let achromaticShade: ClosedRange<Float> = 0.8...0.98
+    /// Shading on a coloured plate: same hue, lightness this share of the plate's.
+    static let chromaticShade: ClosedRange<Float> = 0.6...0.98
 
     static func extract(light: CGImage, plateMask: Bitmap) throws -> ExtractedLogo {
         let icon = try Bitmap(light, pixels: size)
@@ -45,18 +46,9 @@ enum LogoExtractor {
         let onPlate = place(icon, from: iconBounds, into: systemPlate)
         var problem: String?
         if followsIconGrid(iconBounds, systemPlate), hasPlateShape(onPlate, plateMask: plateMask) {
-            let band = bandPixels(systemPlate, mask: plateMask)
-            let model = GradientModel.fit(onPlate, at: band)
+            let model = GradientModel.fit(onPlate, at: bandPixels(systemPlate, mask: plateMask) + cornerRimPixels(systemPlate, mask: plateMask))
             if model.residual <= maxPlateResidual {
-                if model.meanLuminance(onPlate) < alreadyDarkLuminance {
-                    var logo = ExtractedLogo(layer: logo(from: onPlate, model: model, palette: nil, plateMask: plateMask),
-                                             problem: nil, hadPlate: true)
-                    logo.alreadyDark = true
-                    return logo
-                }
-                let palette = PlatePalette(onPlate, at: model.inliers + cornerRimPixels(systemPlate, mask: plateMask))
-                return ExtractedLogo(layer: logo(from: onPlate, model: model, palette: palette, plateMask: plateMask),
-                                     problem: nil, hadPlate: true)
+                return ExtractedLogo(layer: logo(from: onPlate, model: model, plateMask: plateMask), problem: nil, hadPlate: true)
             }
             // A plate-shaped icon whose background isn't a plain colour or gradient: the whole
             // icon goes on the plate, which rarely looks designed.
@@ -87,26 +79,83 @@ enum LogoExtractor {
         return corners == 0 || Double(cornersFilled) / Double(corners) < 0.3
     }
 
-    private static func logo(from icon: Bitmap, model: GradientModel, palette: PlatePalette?, plateMask: Bitmap) -> Bitmap {
-        var logo = Bitmap(width: size, height: size)
+    private static func logo(from icon: Bitmap, model: GradientModel, plateMask: Bitmap) -> Bitmap {
         let box = plateMask.opaqueBounds() ?? .zero
+        // Difference from the plate, 0 where the pixel is plate shading.
+        var difference = [Float](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for x in 0..<size where icon.alpha(x, y) > 0 {
+                let c = icon.rgb(x, y), plate = model.color(x, y)
+                if !isShade(c, of: plate) { difference[y * size + x] = abs(c - plate).max() }
+            }
+        }
+        // Dithered or noisy regions flip between plate and logo pixel by pixel; deciding on the
+        // neighbourhood average keeps the logo's outline smooth.
+        let smoothed = boxBlur(difference, radius: 2)
+        // How much of each pixel is logo, 0...1.
+        var share = [Float](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for x in 0..<size where icon.alpha(x, y) > 0 {
+                share[y * size + x] = smoothstep(edgeLow, edgeHigh, smoothed[y * size + x]) * innerness(x, y, plateMask, box: box)
+            }
+        }
+
+        // Pixels within 3 px of solid logo: partial ones there are the logo's anti-aliased edge.
+        let nearSolid = boxBlur(share.map { $0 >= 0.99 ? 1 : 0 }, radius: 3)
+        var logo = Bitmap(width: size, height: size)
         for y in 0..<size {
             for x in 0..<size {
-                let a = icon.alpha(x, y)
-                guard a > 0 else { continue }
-                let c = icon.rgb(x, y), plate = model.color(x, y)
-                let diff = abs(c - plate).max()
-                var t = smoothstep(edgeLow, edgeHigh, diff) * innerness(x, y, plateMask, box: box)
-                // Multi-stop gradients drift from the model towards the plate's edges; there a
-                // pixel in one of the plate's own colours is plate.
-                if t > 0, isInOuterRing(x, y, box), palette?.contains(c) == true { t = 0 }
+                let i = y * size + x, t = share[i]
                 guard t > 0 else { continue }
-                // Undo the anti-aliasing blend with the plate to recover the logo's own colour.
-                let pure = simd_clamp((c - plate * (1 - t)) / t, SIMD3(repeating: 0), SIMD3(repeating: 1))
-                logo.set(x, y, pure, t * a)
+                var color = icon.rgb(x, y)
+                if t < 0.99, nearSolid[i] > 0 {
+                    // Undo the edge's blend with the light plate to recover the logo's own colour.
+                    // Elsewhere a partial pixel is faint shading and keeps its colour as drawn.
+                    let plate = model.color(x, y)
+                    color = simd_clamp((color - plate * (1 - t)) / t, SIMD3(repeating: 0), SIMD3(repeating: 1))
+                }
+                logo.set(x, y, color, t * icon.alpha(x, y))
             }
         }
         return logo
+    }
+
+    /// Shading drawn on the light plate (a drop shadow, a long shadow): the plate colour made
+    /// somewhat darker. It belongs to the light plate, not the logo; the dark icon gets its own
+    /// shadow. A logo in the plate's hue is clearly darker than this, so it stays.
+    static func isShade(_ c: SIMD3<Float>, of plate: SIMD3<Float>) -> Bool {
+        let (plateHue, plateSaturation, plateLightness) = ContrastFixer.hsl(simd_clamp(plate, .zero, .one))
+        guard plateLightness > 0.1 else { return false }
+        if plateSaturation < 0.2 {
+            // Grey or white plate: shading is the same grey, only a little darker.
+            let scale = simd_dot(c, plate) / simd_dot(plate, plate)
+            return (achromaticShade.lowerBound..<achromaticShade.upperBound).contains(scale) && abs(c - plate * scale).max() < 0.04
+        }
+        let (hue, saturation, lightness) = ContrastFixer.hsl(c)
+        let hueGap = min(abs(hue - plateHue), 1 - abs(hue - plateHue))
+        let ratio = lightness / plateLightness
+        return hueGap < 0.04 && saturation >= plateSaturation * 0.8
+            && (chromaticShade.lowerBound..<chromaticShade.upperBound).contains(ratio)
+    }
+
+    /// Mean over a (2r+1)² square, clamped at the canvas edges. Two passes (rows, columns).
+    static func boxBlur(_ values: [Float], radius r: Int) -> [Float] {
+        var rows = [Float](repeating: 0, count: values.count), out = rows
+        for y in 0..<size {
+            for x in 0..<size {
+                var sum: Float = 0, n: Float = 0
+                for k in max(0, x - r)...min(size - 1, x + r) { sum += values[y * size + k]; n += 1 }
+                rows[y * size + x] = sum / n
+            }
+        }
+        for y in 0..<size {
+            for x in 0..<size {
+                var sum: Float = 0, n: Float = 0
+                for k in max(0, y - r)...min(size - 1, y + r) { sum += rows[k * size + x]; n += 1 }
+                out[y * size + x] = sum / n
+            }
+        }
+        return out
     }
 
     /// 1 well inside the plate, falling to 0 within `edgeFade` px of its edge, and within twice
@@ -130,10 +179,6 @@ enum LogoExtractor {
         return nearX < box.width * 0.2 && nearY < box.height * 0.2
     }
 
-    /// Outside the middle 60 % of the plate.
-    static func isInOuterRing(_ x: Int, _ y: Int, _ box: CGRect) -> Bool {
-        !box.insetBy(dx: box.width * 0.2, dy: box.height * 0.2).contains(CGPoint(x: x, y: y))
-    }
 
     /// Pixels in the plate's corners within 30 px of its edge, where gradients end in colours
     /// the straight rim never reaches.
@@ -210,25 +255,18 @@ enum LogoExtractor {
     }
 }
 
-/// colour = quadratic in x and y per channel, least squares over sample points. Quadratic so
-/// multi-stop and radial-looking plates (Canva, Tor Browser) fit as well as flat ones.
+/// colour = cubic in x and y per channel, least squares over sample points. Cubic so
+/// multi-stop and radial-looking plates (Canva, Zoom, Tor Browser) are followed all the way
+/// into the corners.
 struct GradientModel {
-    static let terms = 6
-    /// Per channel coefficients for [1, u, v, u², uv, v²], with u and v scaled to 0...1.
+    static let terms = 10
+    /// Per channel coefficients for the cubic terms of u and v, both scaled to 0...1.
     var coefficients = [[Double]](repeating: [Double](repeating: 0, count: terms), count: 3)
     var residual: Float = 0
-    /// The sample points that fit the plate (the logo's samples dropped).
-    var inliers: [(Int, Int)] = []
-
-    /// Average relative luminance of the plate at its inlier samples.
-    func meanLuminance(_ icon: Bitmap) -> Float {
-        guard !inliers.isEmpty else { return 1 }
-        return inliers.reduce(0) { $0 + ContrastFixer.luminance(icon.rgb($1.0, $1.1)) } / Float(inliers.count)
-    }
 
     static func basis(_ x: Int, _ y: Int) -> [Double] {
         let u = Double(x) / Double(LogoExtractor.size), v = Double(y) / Double(LogoExtractor.size)
-        return [1, u, v, u * u, u * v, v * v]
+        return [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]
     }
 
     func color(_ x: Int, _ y: Int) -> SIMD3<Float> {
@@ -253,7 +291,6 @@ struct GradientModel {
         }
         guard !points.isEmpty, kept.count * 2 >= points.count else { model.residual = 1; return model }
         model.residual = kept.reduce(0) { $0 + abs(icon.rgb($1.0, $1.1) - model.color($1.0, $1.1)).max() } / Float(kept.count)
-        model.inliers = kept
         return model
     }
 
@@ -298,31 +335,4 @@ struct GradientModel {
 @inline(__always) func smoothstep(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
     let t = max(0, min(1, (x - e0) / (e1 - e0)))
     return t * t * (3 - 2 * t)
-}
-
-/// The colours found along the plate's rim, on a coarse RGB grid, grown by one cell.
-struct PlatePalette {
-    static let levels = 32
-    private var cells = [Bool](repeating: false, count: levels * levels * levels)
-
-    init(_ icon: Bitmap, at points: [(Int, Int)]) {
-        var seen = [Bool](repeating: false, count: cells.count)
-        for (x, y) in points { seen[Self.cell(icon.rgb(x, y))] = true }
-        let n = Self.levels
-        for i in 0..<seen.count where seen[i] {
-            let r = i / (n * n), g = i / n % n, b = i % n
-            for dr in -1...1 { for dg in -1...1 { for db in -1...1 {
-                let rr = r + dr, gg = g + dg, bb = b + db
-                guard (0..<n).contains(rr), (0..<n).contains(gg), (0..<n).contains(bb) else { continue }
-                cells[(rr * n + gg) * n + bb] = true
-            } } }
-        }
-    }
-
-    func contains(_ c: SIMD3<Float>) -> Bool { cells[Self.cell(c)] }
-
-    private static func cell(_ c: SIMD3<Float>) -> Int {
-        func q(_ v: Float) -> Int { min(levels - 1, max(0, Int(v * Float(levels)))) }
-        return (q(c.x) * levels + q(c.y)) * levels + q(c.z)
-    }
 }

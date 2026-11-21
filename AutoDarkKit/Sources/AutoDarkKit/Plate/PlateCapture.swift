@@ -25,19 +25,20 @@ public struct Plate: Sendable {
 public enum PlateCapture {
     public static let defaultSizes = IcnsBuilder.sizeTypes.map(\.pixels).reduce(into: [Int]()) { if !$0.contains($1) { $0.append($1) } }
 
-    /// Captures attempted before giving up. Under load, a freshly created bundle's icon now and
-    /// then draws as nothing; a new host on the next try draws fine.
-    static let attempts = 5
+    /// Captures attempted before giving up, each with a fresh host.
+    static let attempts = 3
+    /// How long one size may take to arrive. Icon Services renders sizes in the background, and
+    /// drawing one before it's ready gives a blank image, more often under load.
+    static let sizeTimeout: TimeInterval = 3
 
     public static func capture(sizes: [Int] = defaultSizes) throws -> Plate {
-        for attempt in 1...attempts {
+        for _ in 1...attempts {
             if let plate = try captureOnce(sizes: sizes) { return plate }
-            if attempt < attempts { Thread.sleep(forTimeInterval: 0.1 * Double(attempt)) }
         }
         throw PlateCaptureError.emptyRender
     }
 
-    /// nil when any size came back without an opaque middle.
+    /// nil when some size never came back with an opaque middle.
     private static func captureOnce(sizes: [Int]) throws -> Plate? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("autodark-plate-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -46,9 +47,18 @@ public enum PlateCapture {
         let icon = NSWorkspace.shared.icon(forFile: host.path)
         var images: [Int: CGImage] = [:]
         for pixels in sizes {
-            guard let image = render(icon, pixels: pixels) else { throw PlateCaptureError.renderFailed(pixels) }
-            guard isOpaqueInTheMiddle(image) else { return nil }
-            images[pixels] = image
+            let deadline = Date().addingTimeInterval(sizeTimeout)
+            while images[pixels] == nil {
+                guard let image = render(icon, pixels: pixels) else { throw PlateCaptureError.renderFailed(pixels) }
+                if isOpaqueInTheMiddle(image) {
+                    images[pixels] = image
+                } else if Date() < deadline {
+                    // Let Icon Services deliver the rendered size.
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                } else {
+                    return nil
+                }
+            }
         }
         return Plate(images: images)
     }

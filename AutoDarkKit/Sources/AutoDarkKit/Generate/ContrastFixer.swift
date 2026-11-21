@@ -10,7 +10,7 @@ enum ContrastFixer {
     /// Below this HSL saturation a colour counts as grey/black and is flipped to its light counterpart.
     static let greySaturation: Float = 0.15
     /// Share of the logo (by coverage) that has to be too dark before anything is changed.
-    static let darkShareToFix: Float = 0.5
+    static let darkShareToFix: Float = 0.8
 
     static func fix(_ logo: inout Bitmap, plateLuminance: Float) {
         guard darkShare(logo, plateLuminance: plateLuminance) >= darkShareToFix else { return }

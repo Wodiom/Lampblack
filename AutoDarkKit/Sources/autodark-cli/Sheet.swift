@@ -43,7 +43,7 @@ enum Sheet {
                 draw(light, x: pad, y: y)
                 draw(systemDark(app), x: pad + tile + pad, y: y)
                 if let image = dark.image(pixels: 512) { draw(image, x: pad + 2 * (tile + pad), y: y) }
-                note(name, dark.alreadyDark ? nil : dark.needsReview, top: top, alreadyDark: dark.alreadyDark)
+                note(name, dark.needsReview, top: top)
             } catch {
                 note(name, "Couldn't make an icon: \(error)", top: top)
             }
@@ -53,12 +53,11 @@ enum Sheet {
         try png.write(to: output)
     }
 
-    private static func note(_ name: String, _ review: String?, top: Int, alreadyDark: Bool = false) {
+    private static func note(_ name: String, _ review: String?, top: Int) {
         let x = pad + 3 * (tile + pad)
         text(name, at: NSPoint(x: x, y: top - 40), size: 15, bold: true, dark: false)
-        let status = alreadyDark ? "Already dark: left alone" : review.map { "Needs a look: \($0)" } ?? "OK"
-        let color: NSColor = alreadyDark ? .gray : review == nil ? .systemGreen : .systemOrange
-        text(status, at: NSPoint(x: x, y: top - 64), size: 12, bold: false, dark: false, color: color, width: 250)
+        text(review.map { "Needs a look: \($0)" } ?? "OK", at: NSPoint(x: x, y: top - 64), size: 12, bold: false, dark: false,
+             color: review == nil ? .systemGreen : .systemOrange, width: 250)
     }
 
     private static func draw(_ image: CGImage, x: Int, y: Int) {

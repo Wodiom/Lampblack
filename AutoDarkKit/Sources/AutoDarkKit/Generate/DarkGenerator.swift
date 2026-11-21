@@ -6,9 +6,6 @@ public struct DarkIcon: @unchecked Sendable {
     let images: [Int: CGImage]
     /// Why this icon shouldn't be applied without the user looking at it first.
     public let needsReview: String?
-    /// The app's own icon already sits on a dark plate; macOS shows it well in Dark mode, so
-    /// there is nothing to apply.
-    public let alreadyDark: Bool
 
     public func image(pixels: Int) -> CGImage? { images[pixels] }
 }
@@ -34,8 +31,7 @@ public struct DarkGenerator: Sendable {
             guard let plateImage = plate.image(pixels: pixels) else { continue }
             images[pixels] = try composite(layer, on: plateImage, pixels: pixels)
         }
-        return DarkIcon(images: images, needsReview: logo.problem ?? coverageProblem(logo.layer, mask: mask),
-                        alreadyDark: logo.alreadyDark)
+        return DarkIcon(images: images, needsReview: logo.problem ?? coverageProblem(logo.layer, mask: mask))
     }
 
     private func composite(_ layer: CGImage, on plateImage: CGImage, pixels: Int) throws -> CGImage {

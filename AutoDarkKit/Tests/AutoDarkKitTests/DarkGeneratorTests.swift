@@ -164,4 +164,50 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         #expect(image.width == 1024)
         #expect(TestImages.centerColor(of: image) != .other || pixel(image, 512, 512).a > 0)
     }
+
+    /// Pixel at (x, y) of `out` matches the system plate there.
+    func isSystemPlate(_ out: CGImage, _ x: Int, _ y: Int) throws -> Bool {
+        let a = pixel(out, x, y), b = pixel(try #require(Self.plate.image(pixels: out.width)), x, y)
+        return max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) < 0.03
+    }
+
+    @Test func logoDropShadowOnLightPlateIsNotLifted() throws {
+        // VS Code style: a soft light-grey shadow under a blue logo on a white plate.
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            ctx.setShadow(offset: CGSize(width: 0, height: -24), blur: 6, color: CGColor(gray: 0, alpha: 0.15))
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.1, green: 0.5, blue: 0.9, alpha: 1), radius: 200)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        // Just below the disc, where only the light icon's shadow was.
+        #expect(try isSystemPlate(out, 512, 512 + 200 + 14), "shadow lifted as logo")
+    }
+
+    @Test func longShadowOnColouredPlateIsNotLifted() throws {
+        // Blockbench style: a darker band of the plate colour running from the logo to the edge.
+        let blue = CGColor(srgbRed: 0.1, green: 0.55, blue: 0.85, alpha: 1)
+        let light = SyntheticIcon.make(plate: blue) { ctx in
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: SyntheticIcon.plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil))
+            ctx.clip()
+            ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.45, blue: 0.7, alpha: 1))
+            ctx.move(to: CGPoint(x: 400, y: 400)); ctx.addLine(to: CGPoint(x: 600, y: 400))
+            ctx.addLine(to: CGPoint(x: 1000, y: 0)); ctx.addLine(to: CGPoint(x: 800, y: 0)); ctx.fillPath()
+            ctx.restoreGState()
+            SyntheticIcon.disc(ctx, SyntheticIcon.white, radius: 150)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        // Top-left image coordinates: the band runs down-right from the disc.
+        #expect(try isSystemPlate(out, 760, 820), "long shadow lifted as logo")
+        #expect(pixel(out, 512, 512).luminance > 0.9)
+    }
+
+    @Test func darkPlateIconsAreReplacedToo() throws {
+        let light = SyntheticIcon.make(plate: CGColor(srgbRed: 0.15, green: 0.1, blue: 0.25, alpha: 1)) {
+            SyntheticIcon.disc($0, SyntheticIcon.white, radius: 150)
+        }
+        let dark = try generator.generate(light: light)
+        let out = try #require(dark.image(pixels: 1024))
+        #expect(try isSystemPlate(out, 512, 140))
+        #expect(dark.needsReview == nil)
+    }
 }
