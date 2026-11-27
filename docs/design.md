@@ -18,7 +18,7 @@ Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notari
 | Dark plate | Rendered by macOS itself at runtime, never hard-coded. |
 | Who decides | First run: user reviews and applies. Setting: handle newly installed apps automatically (off by default). |
 | Apps with an existing custom icon | Skipped by default; user can opt in per app. The existing custom icon becomes the base, and Revert restores it. |
-| Private API | CoreUI `CUICatalog` is used to detect native dark icons in `Assets.car`. Approved by the owner. |
+| Native dark detection | `Assets.car` is read with `/usr/bin/assetutil`, which ships with macOS. No private API. |
 | Pricing | Open; see Open decisions. |
 
 ## Verified facts (tested on macOS 27.3, 2026-11-20/21)
@@ -50,10 +50,11 @@ flowchart LR
 ### AutoDarkKit (shared framework, no UI)
 
 - **Scanner.** Scans `/Applications` and `~/Applications` (top level and one folder deep). Classifies each app as:
-  - `nativeDark`: `Assets.car` contains a dark-appearance rendition for `CFBundleIconName` (read with `CUICatalog`). If `CUICatalog` fails to load, fallback: render the app icon in Light and Dark and treat it as native dark if the Dark render is not the system's generic darkening of the Light icon.
+  - `nativeDark`: the icon source macOS uses has a dark version. When the app has an `Assets.car` holding its icon name (`CFBundleIconName`, or `CFBundleIcons` for iOS apps), that catalog decides: a rendition with appearance `NSAppearanceNameDarkAqua` or `UIAppearanceDark` (Icon Composer icons compile to these). Otherwise its `CFBundleIconFile` icns decides: a `0xFDD92FA8` dark set. A catalog icon wins over the icns even when they differ (AppCleaner, Scientific Calculator Plus 991), so the light icon is read from the catalog too.
   - `needsDark`: no native dark icon, no custom icon.
+  - `alreadyFine`: a free-standing shape (no plate of its own). macOS already sets it whole on its dark plate, which is what AutoDark would make, so it is left alone.
   - `hasCustomIcon`: has a custom icon not written by AutoDark.
-  - `applied`: has an AutoDark custom icon (matched by hash in StateStore).
+  - `applied`: has an AutoDark custom icon (its `Icon\r` file carries the `com.magicelklabs.autodark` xattr).
   - Skips Apple system apps and anything not an `.app` bundle.
 - **PlateCapture.** Holds a tiny bundled valid app (a "plate host") with a fully transparent icns. Copies it to a temp folder, registers it, renders `NSWorkspace.icon(forFile:)` in `darkAqua` at 16, 32, 64, 128, 256, 512 and 1024 px, and caches the bitmaps per OS build (`ProductBuildVersion`). The cache is rebuilt after every macOS update. Also derives the plate mask (alpha) from these renders.
 - **DarkGenerator.** Input: the light icon at 1024 px (from the app's icns or `Assets.car`, or the user's existing custom icon when opted in). Steps:
@@ -87,7 +88,7 @@ flowchart LR
 
 - Never write inside the app bundle's `Contents`. A failed write leaves the app with its normal icon and shows the error on that row.
 - Plate capture failure: no dark icons are produced, and the app shows an error rather than guessing a plate.
-- `CUICatalog` failure: use the render-compare fallback, and log it.
+- `assetutil` can't read a catalog: the app is listed as couldn't-read, never treated as needing a dark icon.
 - Apps on read-only volumes or owned by another user are listed as not supported.
 
 ## Testing

@@ -11,12 +11,17 @@ public enum AppIconSourceError: Error, Equatable {
 public enum AppIconSource {
     public static let sourcePixels = 1024
 
-    /// The icon the developer shipped, ignoring any custom icon on the bundle:
-    /// the `CFBundleIconFile` icns, or else the `CFBundleIconName` asset drawn in Light.
+    /// The icon the developer shipped, ignoring any custom icon on the bundle. Like macOS, it
+    /// prefers the `CFBundleIconName` asset (drawn in Light) when the app has an asset catalog,
+    /// and otherwise reads the `CFBundleIconFile` icns.
     /// iPhone and iPad apps are read from the bundle their `WrappedBundle` link points to.
     public static func originalLightIcon(of app: URL) throws -> CGImage {
         let wrapped = wrappedBundle(of: app)
         guard let bundle = Bundle(url: wrapped ?? app) else { throw AppIconSourceError.noIcon(app.path) }
+        if AssetCatalog.url(in: bundle) != nil, let name = AssetCatalog.iconName(of: bundle),
+           let image = bundle.image(forResource: name) {
+            return try render(image)
+        }
         if let file = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
            let url = bundle.url(forResource: (file as NSString).deletingPathExtension, withExtension: "icns") {
             if let image = try? IcnsFile(data: Data(contentsOf: url)).largestImage() {
@@ -25,10 +30,6 @@ public enum AppIconSource {
             // Old icns files hold only run-length entries (is32, il32, it32), which ImageIO
             // can't read one by one but NSImage can.
             if let image = NSImage(contentsOf: url) { return try render(image) }
-        }
-        if let name = bundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String,
-           let image = bundle.image(forResource: name) {
-            return try render(image)
         }
         // iOS bundles name their icon under CFBundleIcons in ways AppKit can't load, and asking
         // for the inner bundle's icon gets a "can't open" badge. The outer app's icon is right,

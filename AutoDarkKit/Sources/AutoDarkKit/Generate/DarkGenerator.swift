@@ -6,6 +6,9 @@ public struct DarkIcon: @unchecked Sendable {
     let images: [Int: CGImage]
     /// Why this icon shouldn't be applied without the user looking at it first.
     public let needsReview: String?
+    /// A free-standing shape: macOS already sets it whole on its dark plate, so the generated icon
+    /// looks the same as what macOS shows today and isn't worth applying.
+    public let keepsSystemLook: Bool
 
     public func image(pixels: Int) -> CGImage? { images[pixels] }
 }
@@ -31,7 +34,8 @@ public struct DarkGenerator: Sendable {
             guard let plateImage = plate.image(pixels: pixels) else { continue }
             images[pixels] = try composite(layer, on: plateImage, pixels: pixels)
         }
-        return DarkIcon(images: images, needsReview: logo.problem ?? coverageProblem(logo.layer, mask: mask))
+        let problem = logo.problem ?? coverageProblem(logo.layer, mask: mask)
+        return DarkIcon(images: images, needsReview: problem, keepsSystemLook: !logo.hadPlate && problem == nil)
     }
 
     private func composite(_ layer: CGImage, on plateImage: CGImage, pixels: Int) throws -> CGImage {

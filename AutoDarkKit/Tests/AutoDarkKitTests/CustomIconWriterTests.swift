@@ -63,10 +63,13 @@ import Testing
         let previous = try CustomIconWriter.apply(icns: IcnsBuilder.build(light: red, dark: red), to: app.url)
         #expect(previous != nil)
         #expect(shownColor(app.url, .aqua) == .red)
+        #expect(CustomIconWriter.isAutoDarkIcon(app.url))
 
         try CustomIconWriter.revert(app.url, restoring: previous)
         #expect(CustomIconWriter.hasCustomIcon(app.url))
         #expect(shownColor(app.url, .aqua) == .blue)
+        // The restored icon is the user's, not AutoDark's.
+        #expect(!CustomIconWriter.isAutoDarkIcon(app.url))
     }
 
     @Test func appBundleContentsAreUntouched() throws {

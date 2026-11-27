@@ -23,7 +23,7 @@ autodark/
     Package.swift
     Sources/AutoDarkKit/
       Icns/             IcnsReader, IcnsBuilder
-      Scan/             Scanner, NativeDarkDetector (CUICatalog), RenderCompareDetector
+      Scan/             Scanner, NativeDarkDetector (assetutil)
       Plate/            PlateCapture, PlateCache
       Generate/         LogoExtractor, ContrastFixer, ShadowRenderer, DarkGenerator, QualityCheck
       Apply/            CustomIconWriter, DockRefresher
@@ -61,12 +61,11 @@ autodark/
 
 ## Phase 3: scanning
 
-1. **NativeDarkDetector.** Load CoreUI's `CUICatalog` at runtime (`dlopen`, no link-time dependency) and look for a dark-appearance rendition of `CFBundleIconName`.
-2. **RenderCompareDetector.** The fallback when CoreUI won't load: compare the app's Dark render with macOS's generic darkening of its Light icon.
-3. **Scanner.** Classify apps in `/Applications` and `~/Applications` (one folder deep) as `nativeDark`, `needsDark`, `hasCustomIcon` or `applied`; skip system apps.
-   - Test: on this Mac the result matches the survey (31 native dark, 19 eligible) with and without the CoreUI path.
+1. **NativeDarkDetector.** Read `Assets.car` with `/usr/bin/assetutil --info` and look for a dark-appearance rendition of the icon name; without a catalog icon, look for a dark set in the icns. (Replaces the planned CoreUI `CUICatalog` reader and render-compare fallback: `assetutil` is public, ships with macOS, and Icon Services' renders follow the system appearance, so a Light/Dark render compare can't be done reliably.)
+2. **Scanner.** Classify apps in `/Applications` and `~/Applications` (one folder deep) as `nativeDark`, `needsDark`, `alreadyFine`, `hasCustomIcon` or `applied`; skip `com.apple.*` apps.
+   - Tests build throwaway apps with catalogs compiled by `actool` (an Icon Composer icon and a classic icon set).
 
-**Check:** `autodark-cli scan` prints the four groups.
+**Check:** `autodark-cli scan` prints the groups.
 
 ## Phase 4: privileged helper
 

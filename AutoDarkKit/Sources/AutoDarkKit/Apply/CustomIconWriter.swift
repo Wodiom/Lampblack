@@ -36,6 +36,7 @@ public enum CustomIconWriter {
     public static func apply(icns: Data, to bundle: URL) throws -> PreviousIcon? {
         let previous = hasCustomIcon(bundle) ? try? PreviousIcon(resourceFork: getXattr(iconFile(bundle).path, resourceForkAttr)) : nil
         try write(resourceFork: resourceFork(icns: icns), to: bundle)
+        try setXattr(iconFile(bundle).path, autoDarkMarkerAttr, Data([1]))
         return previous
     }
 
@@ -62,6 +63,13 @@ public enum CustomIconWriter {
 
     static func iconFile(_ bundle: URL) -> URL { bundle.appendingPathComponent(iconFileName) }
 
+    /// Set on the `Icon\r` file of icons AutoDark wrote, so a scan can tell them from the user's own.
+    static let autoDarkMarkerAttr = "com.magicelklabs.autodark"
+
+    public static func isAutoDarkIcon(_ bundle: URL) -> Bool {
+        hasCustomIcon(bundle) && (try? getXattr(iconFile(bundle).path, autoDarkMarkerAttr)) != nil
+    }
+
     private static func write(resourceFork: Data, to bundle: URL) throws {
         let icon = iconFile(bundle)
         if !FileManager.default.fileExists(atPath: icon.path) {
@@ -70,6 +78,7 @@ public enum CustomIconWriter {
             }
         }
         try setXattr(icon.path, resourceForkAttr, resourceFork)
+        removexattr(icon.path, autoDarkMarkerAttr, XATTR_NOFOLLOW)
         try setFinderFlags(icon.path, isInvisibleFlag)
         try setFinderFlags(bundle.path, finderFlags(bundle.path) | hasCustomIconFlag)
         refresh(bundle)
