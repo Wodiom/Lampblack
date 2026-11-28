@@ -1,0 +1,303 @@
+import AppKit
+import AutoDarkKit
+import Observation
+import ServiceManagement
+
+/// An app as the window shows it.
+struct AppItem: Identifiable {
+    let url: URL
+    let name: String
+    /// The icon macOS draws for it right now, in the current appearance.
+    let current: NSImage
+    /// The dark icon AutoDark made, for apps it can apply to.
+    var dark: DarkIcon?
+    /// The light half of the icns, when it isn't the app's own icon (a custom icon the user included).
+    var light: CGImage?
+
+    var id: String { url.path }
+    var review: String? { dark?.needsReview }
+
+    func darkImage() -> NSImage? {
+        dark?.image(pixels: 256).map { NSImage(cgImage: $0, size: NSSize(width: 128, height: 128)) }
+    }
+}
+
+enum AppGroup: String, CaseIterable, Identifiable {
+    case ready, applied, custom, alreadyDark
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .ready: "Ready"
+        case .applied: "Applied"
+        case .custom: "Custom Icons"
+        case .alreadyDark: "Already Dark"
+        }
+    }
+}
+
+@MainActor @Observable
+final class AppModel {
+    enum HelperState: Equatable {
+        case notRegistered, needsApproval, ready
+    }
+
+    static let shared = AppModel()
+
+    private(set) var helper: HelperState = .notRegistered
+    private(set) var scanning = false
+    private(set) var working = false
+    private(set) var groups: [AppGroup: [AppItem]] = [:]
+    var selected: Set<String> = []
+    /// Why the last apply or revert failed, per app.
+    private(set) var errors: [String: String] = [:]
+    /// Set when the helper couldn't be reached at all.
+    var alert: String?
+
+    var autoApply: Bool {
+        didSet {
+            UserDefaults.standard.set(autoApply, forKey: Keys.autoApply)
+            Background.shared.update(enabled: autoApply)
+        }
+    }
+
+    private enum Keys {
+        static let autoApply = "autoApply"
+        static let seenApps = "seenApps"
+    }
+
+    private let daemon = SMAppService.daemon(plistName: HelperIdentity.plistName)
+    private let client = HelperClient()
+    private var plate: Plate?
+
+    private init() {
+        autoApply = UserDefaults.standard.bool(forKey: Keys.autoApply)
+        refreshHelper()
+    }
+
+    func items(_ group: AppGroup) -> [AppItem] { groups[group] ?? [] }
+
+    var selectedCount: Int { items(.ready).filter { selected.contains($0.id) }.count }
+
+    // MARK: Helper
+
+    func refreshHelper() {
+        helper = switch daemon.status {
+        case .enabled: .ready
+        case .requiresApproval: .needsApproval
+        default: .notRegistered
+        }
+    }
+
+    /// Registers the helper and waits until the user allows it in System Settings.
+    func installHelper() async {
+        do {
+            try daemon.register()
+        } catch {
+            // Registering throws while approval is pending; the status says what to do.
+        }
+        refreshHelper()
+        if helper == .needsApproval { SMAppService.openSystemSettingsLoginItems() }
+        while helper == .needsApproval {
+            try? await Task.sleep(for: .seconds(1))
+            refreshHelper()
+        }
+    }
+
+    // MARK: Scanning
+
+    func scan() async {
+        guard !scanning else { return }
+        scanning = true
+        let plate = self.plate
+        let found: (Plate, [ScannedApp])? = await Task.detached(priority: .userInitiated) {
+            guard let plate = try? plate ?? PlateCapture.capture() else { return nil }
+            return (plate, Scanner(generator: DarkGenerator(plate: plate)).scan())
+        }.value
+        guard let (plate, results) = found else {
+            scanning = false
+            alert = "AutoDark couldn't read the system's dark icon style."
+            return
+        }
+        self.plate = plate
+        let records = helper == .ready ? (try? await client.status()) ?? [] : []
+        sort(results)
+        rememberInstalledApps()
+        scanning = false
+        await refreshUpdatedApps(records)
+    }
+
+    private func sort(_ results: [ScannedApp]) {
+        var groups: [AppGroup: [AppItem]] = [:]
+        for app in results {
+            let item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
+                               current: Self.shownIcon(app.url), dark: app.dark)
+            let group: AppGroup? = switch app.status {
+            case .needsDark: .ready
+            case .applied: .applied
+            case .hasCustomIcon: .custom
+            case .nativeDark, .alreadyFine: .alreadyDark
+            case .failed: nil
+            }
+            if let group { groups[group, default: []].append(item) }
+        }
+        // Keep choices across rescans; new apps start checked unless their icon needs a look.
+        let seen = Set(self.groups[.ready]?.map(\.id) ?? [])
+        for item in groups[.ready] ?? [] where !seen.contains(item.id) && item.review == nil {
+            selected.insert(item.id)
+        }
+        self.groups = groups
+    }
+
+    /// Icon Services hands out an image that draws in whatever appearance the view asks for, and
+    /// SwiftUI asks for Light. Drawn here in the app's appearance, it matches the Dock.
+    private static func shownIcon(_ app: URL) -> NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: app.path)
+        let image = NSImage(size: NSSize(width: 128, height: 128))
+        NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                             bytesPerRow: 0, bitsPerPixel: 0) else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            icon.draw(in: NSRect(x: 0, y: 0, width: 256, height: 256))
+            NSGraphicsContext.restoreGraphicsState()
+            rep.size = image.size
+            image.addRepresentation(rep)
+        }
+        return image
+    }
+
+    /// Apps the user gave a dark icon that an update replaced with a new light icon get a new dark icon.
+    private func refreshUpdatedApps(_ records: [HelperRecord]) async {
+        let updated = Set(records.filter { $0.state == .needsNewIcon }.map(\.path))
+        let due = items(.ready).filter { updated.contains($0.id) && $0.review == nil }
+        guard !due.isEmpty else { return }
+        await apply(due)
+    }
+
+    // MARK: Applying
+
+    func applySelected() async {
+        await apply(items(.ready).filter { selected.contains($0.id) })
+    }
+
+    /// Applies dark icons through the helper, refreshes the Dock once, and rescans. Returns the apps that got one.
+    @discardableResult
+    func apply(_ items: [AppItem]) async -> [AppItem] {
+        guard !items.isEmpty else { return [] }
+        working = true
+        defer { working = false }
+        var done: [AppItem] = []
+        for item in items {
+            do {
+                guard let dark = item.dark else { continue }
+                let url = item.url
+                let given = item.light
+                let icns = try await Task.detached { () throws -> Data in
+                    try dark.icns(light: given ?? AppIconSource.originalLightIcon(of: url))
+                }.value
+                try await client.apply(app: item.url, icns: icns)
+                errors[item.id] = nil
+                selected.remove(item.id)
+                done.append(item)
+            } catch {
+                if !note(error, for: item) { break }
+            }
+        }
+        if !done.isEmpty { DockRefresher.refresh() }
+        await rescan()
+        return done
+    }
+
+    func revert(_ items: [AppItem]) async {
+        working = true
+        defer { working = false }
+        var any = false
+        for item in items {
+            do {
+                try await client.revert(app: item.url)
+                errors[item.id] = nil
+                any = true
+            } catch {
+                if !note(error, for: item) { break }
+            }
+        }
+        if any { DockRefresher.refresh() }
+        await rescan()
+    }
+
+    func revertAll() async {
+        working = true
+        defer { working = false }
+        do {
+            let failed = try await client.revertAll()
+            for (path, why) in failed { errors[path] = why }
+            DockRefresher.refresh()
+        } catch {
+            alert = "\(error)"
+        }
+        await rescan()
+    }
+
+    /// Builds a dark icon from the user's own custom icon and moves the app to Ready.
+    func include(_ item: AppItem) async {
+        guard let plate else { return }
+        let url = item.url
+        do {
+            let (light, dark) = try await Task.detached { () throws -> (CGImage, DarkIcon) in
+                let light = try AppIconSource.customLightIcon(of: url)
+                return (light, try DarkGenerator(plate: plate).generate(light: light))
+            }.value
+            var included = item
+            included.light = light
+            included.dark = dark
+            groups[.custom]?.removeAll { $0.id == item.id }
+            groups[.ready, default: []].append(included)
+            selected.insert(item.id)
+        } catch {
+            errors[item.id] = "\(error)"
+        }
+    }
+
+    /// Records a failure on the app; returns false when the helper is unreachable, so the batch stops.
+    private func note(_ error: Error, for item: AppItem) -> Bool {
+        if case HelperClientError.unreachable = error {
+            refreshHelper()
+            alert = "\(error)"
+            return false
+        }
+        errors[item.id] = "\(error)"
+        return true
+    }
+
+    private func rescan() async {
+        // Apps included from Custom Icons and not applied stay where the user put them.
+        let included = items(.ready).filter { $0.light != nil && selected.contains($0.id) }
+        await scan()
+        for item in included where !items(.ready).contains(where: { $0.id == item.id }) {
+            groups[.custom]?.removeAll { $0.id == item.id }
+            groups[.ready, default: []].append(item)
+        }
+    }
+
+    // MARK: Background
+
+    /// Called when something changed in the Applications folders. In auto mode, apps installed since
+    /// the last scan get a dark icon right away (unless it needs a look), with a notification to undo it.
+    func foldersChanged() async {
+        let seen = Set(UserDefaults.standard.stringArray(forKey: Keys.seenApps) ?? [])
+        await scan()
+        guard autoApply, !seen.isEmpty else { return }
+        for item in await apply(items(.ready).filter { !seen.contains($0.id) && $0.review == nil }) {
+            Notifications.applied(item)
+        }
+    }
+
+    /// Remembers every app currently installed, so auto mode only acts on apps installed later.
+    private func rememberInstalledApps() {
+        let all = groups.values.flatMap { $0 }.map(\.id)
+        let seen = Set(UserDefaults.standard.stringArray(forKey: Keys.seenApps) ?? [])
+        UserDefaults.standard.set(Array(seen.union(all)), forKey: Keys.seenApps)
+    }
+}

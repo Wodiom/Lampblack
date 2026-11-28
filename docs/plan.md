@@ -86,11 +86,10 @@ autodark/
 Read `native-mac-ui-rules` and `macos-settings-ui` first; review screens with `ui-board`.
 
 1. **Welcome and helper approval:** open System Settings › Login Items and poll `SMAppService.status` until approved.
-2. **Review list:** light and dark icon pairs, a Light/Dark preview toggle, checkboxes (`needsReview` unchecked with its reason), Include for custom-icon apps, and an Apply button with a Dock refresh note. Progress while generating.
-3. **Main window:** tabs Applied, Not applied, Already dark; Revert per app; errors shown on each row.
-4. **Background:** launch at login; watch the Applications folders; in auto mode generate and apply new `needsDark` apps (not `needsReview`) with an Undo notification; regenerate apps the helper marks `needsNewIcon`.
-5. **Settings:** handle new apps automatically, launch at login, check for updates (Sparkle), Revert all.
-6. **App icon** (`app-icon-composer` skill) once the name is final.
+2. **Main window** (mockup layout A, approved): sidebar groups Ready, Applied, Custom Icons, Already Dark; tiles with the current and the new icon; checkboxes, Include, Revert, Apply with a Dock refresh; errors on each tile. AppKit lifecycle with an `NSWindow` hosting SwiftUI, so the app can run without a window.
+3. **Background:** auto mode registers a login agent (`--background`); the app watches the Applications folders, applies new `needsDark` apps (not `needsReview`) with an Undo notification, and regenerates apps the helper marks `needsNewIcon`.
+4. **Settings:** handle new apps automatically, Revert all. Check for updates moves to phase 6 with Sparkle.
+5. **App icon** (`app-icon-composer` skill) once the name is final.
 
 **Check:** the full first run works on this Mac with real apps, after the owner OKs applying to them.
 
@@ -98,7 +97,8 @@ Read `native-mac-ui-rules` and `macos-settings-ui` first; review screens with `u
 
 1. **On this Mac (ask first):** the Dock shows the dark icons, with the Dock visible for a moment. Also check how the Tinted and Clear icon styles look.
 2. **macOS 26 in UTM:** install, apply, switch Light/Dark, check Finder and the Dock, simulate an update, Revert all.
-3. **Release** with the `macos-release` skill: Developer ID, notarization, DMG, Sparkle appcast, Homebrew cask, and a page on magicelklabs.com.
+3. **Sparkle:** add the package, an EdDSA key, `SUFeedURL`/`SUPublicEDKey`, and the "Check for updates automatically" setting.
+4. **Release** with the `macos-release` skill: Developer ID, notarization, DMG, Sparkle appcast, Homebrew cask, and a page on magicelklabs.com.
 
 ## Waiting on the owner
 

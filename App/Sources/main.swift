@@ -1,4 +1,14 @@
-import Foundation
+import AppKit
 
-// The window app arrives with the UI phase; until then the app runs its developer commands.
-exit(await DeveloperCommands.run(Array(CommandLine.arguments.dropFirst())))
+// `AutoDark <command>` from a terminal runs a developer command; anything else starts the app.
+let arguments = Array(CommandLine.arguments.dropFirst())
+if let command = arguments.first, DeveloperCommands.names.contains(command) {
+    Task { exit(await DeveloperCommands.run(arguments)) }
+    dispatchMain()
+}
+
+MainActor.assumeIsolated {
+    let delegate = AppDelegate()
+    NSApplication.shared.delegate = delegate
+    withExtendedLifetime(delegate) { _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv) }
+}

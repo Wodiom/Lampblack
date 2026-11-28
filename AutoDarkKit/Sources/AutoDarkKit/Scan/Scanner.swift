@@ -37,7 +37,18 @@ public struct Scanner: Sendable {
     /// Apps in `folders` and one folder below them (vendor folders such as Utilities), sorted by name.
     /// Apple's own apps are left out: they all have dark icons, and many sit on the read-only system volume.
     public func scan(folders: [URL] = Scanner.defaultFolders) -> [ScannedApp] {
-        apps(in: folders).compactMap(classify).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let apps = apps(in: folders)
+        // Each app takes tens of milliseconds to generate, so they are classified side by side.
+        let results = Results(count: apps.count)
+        DispatchQueue.concurrentPerform(iterations: apps.count) { results.set($0, classify(apps[$0])) }
+        return results.values.compactMap { $0 }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private final class Results: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var values: [ScannedApp?]
+        init(count: Int) { values = Array(repeating: nil, count: count) }
+        func set(_ index: Int, _ value: ScannedApp?) { lock.withLock { values[index] = value } }
     }
 
     public func classify(_ app: URL) -> ScannedApp? {

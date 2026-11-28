@@ -1,0 +1,93 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var window: NSWindow?
+    private var settings: NSWindow?
+    private let model = AppModel.shared
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = Self.mainMenu()
+        Notifications.setUp()
+        if model.autoApply { Background.shared.startWatching() }
+        if Background.launchedInBackground {
+            NSApp.setActivationPolicy(.accessory)
+            Task { await model.foldersChanged() }
+        } else {
+            showMainWindow()
+        }
+    }
+
+    /// Opening AutoDark while it runs in the background brings up its window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { showMainWindow() }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // Auto mode keeps watching for new apps without a window or a Dock icon.
+        if model.autoApply {
+            NSApp.setActivationPolicy(.accessory)
+            return false
+        }
+        return true
+    }
+
+    func showMainWindow() {
+        NSApp.setActivationPolicy(.regular)
+        if window == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 560),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.title = "AutoDark"
+            window.minSize = NSSize(width: 640, height: 420)
+            let content = NSHostingController(rootView: RootView().environment(model))
+            // The window keeps its own size instead of shrinking to the views' ideal size.
+            content.sizingOptions = []
+            window.contentViewController = content
+            window.setContentSize(NSSize(width: 880, height: 560))
+            window.center()
+            window.setFrameAutosaveName("MainWindow")
+            window.isReleasedWhenClosed = false
+            self.window = window
+        }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        if settings == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 220),
+                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.title = "Settings"
+            let content = NSHostingController(rootView: SettingsView().environment(model))
+            content.sizingOptions = .preferredContentSize
+            window.contentViewController = content
+            window.isReleasedWhenClosed = false
+            window.center()
+            settings = window
+        }
+        settings?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private static func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenu()
+        app.addItem(withTitle: "About AutoDark", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide AutoDark", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit AutoDark", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(withTitle: "AutoDark", action: nil, keyEquivalent: "").submenu = app
+
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = window
+        NSApp.windowsMenu = window
+        return main
+    }
+}

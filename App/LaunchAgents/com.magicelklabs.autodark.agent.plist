@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.magicelklabs.autodark.agent</string>
+	<!-- Auto mode: AutoDark runs at login without a window and gives new apps dark icons. -->
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/AutoDark</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>AutoDark</string>
+		<string>--background</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.magicelklabs.autodark</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>

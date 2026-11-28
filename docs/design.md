@@ -84,10 +84,13 @@ flowchart LR
 
 ## UI
 
-- **First run:** welcome, then helper approval (the app opens the right Settings pane and waits), then the review list.
-- **Review list:** light icon and dark icon side by side, a Light/Dark preview toggle, a checkbox per app (checked by default, unchecked for `needsReview` with the reason), custom-icon apps greyed with an Include button, and an Apply button. A note says the Dock will refresh.
-- **Main window:** tabs Applied, Not applied, Already dark. Revert per app.
-- **Settings:** handle new apps automatically, launch at login, check for updates, Revert all.
+- **First run:** welcome, then helper approval (the app opens System Settings › Login Items and moves on by itself once the helper is allowed), then the main window.
+- **Main window** (layout approved by the owner, 2026-11-28): a sidebar with Ready, Applied, Custom Icons and Already Dark, and a grid of tiles.
+  - Ready: each tile shows the icon macOS draws today (small) and AutoDark's dark icon (large), with a checkbox. Checked by default; `needsReview` apps start unchecked, the reason in the checkbox's tooltip. An Apply button at the bottom, gray while nothing is checked. The Dock refreshes after Apply.
+  - Applied: Revert per app. Custom Icons: Include builds the dark icon from the user's icon and moves the app to Ready. Already Dark: native dark icons and free-standing shapes, no buttons.
+  - Errors show as a red mark on the tile, the reason in its tooltip.
+  - No Light/Dark preview toggle: Light mode keeps the app's own icon, so there is nothing to preview.
+- **Settings:** "Give new apps dark icons automatically" and Revert All. Turning auto mode on registers a login agent that starts AutoDark with `--background` (no window, no Dock icon) to watch for new apps; it is the only reason to run at login, so there is no separate launch-at-login setting. Check for updates arrives with Sparkle in the release phase.
 - No menu bar item in version 1.
 - Follows the native-mac-ui-rules and macos-settings-ui conventions.
 

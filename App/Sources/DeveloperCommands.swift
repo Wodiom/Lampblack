@@ -17,6 +17,8 @@ enum DeveloperCommands {
       refresh-dock            clear the Dock's icon cache and restart the Dock
     """
 
+    static let names: Set = ["install-helper", "remove-helper", "helper-status", "status", "apply", "revert", "revert-all", "refresh-dock"]
+
     static var daemon: SMAppService { SMAppService.daemon(plistName: HelperIdentity.plistName) }
 
     static func run(_ args: [String]) async -> Int32 {
