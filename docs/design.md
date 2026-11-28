@@ -44,6 +44,7 @@ flowchart LR
   UI -- XPC: apply / revert / status --> Helper
   Helper --> Writer[CustomIconWriter]
   Helper --> Watch[AppWatcher, FSEvents]
+  UI --> Dock[DockRefresher]
   Helper --> Store[(StateStore)]
 ```
 
@@ -69,11 +70,17 @@ flowchart LR
 ### Privileged helper
 
 - Installed with `SMAppService.daemon`; the user approves it once in System Settings › Login Items.
-- XPC interface: `apply(apps)`, `revert(apps)`, `revertAll()`, `status()`, `setAutoMode(Bool)`. Callers are verified by code signature (Team ID).
-- **CustomIconWriter.** Writes `<App>.app/Icon\r` with the icns as an `'icns'` resource ID -16455 in the resource fork, sets the `kHasCustomIcon` Finder flag on the bundle and the invisible flag on `Icon\r`, then touches the bundle. Before writing, saves any existing custom icon to the store. Revert deletes `Icon\r` and clears the flag, or restores the saved custom icon.
-- **Dock refresh.** After a batch: clear the Dock icon cache and relaunch the Dock once, same as Replacicon.
-- **AppWatcher.** FSEvents on the scanned folders. When an applied app's custom icon disappears (app update), regenerate if the light icon changed, then re-apply. In auto mode, new `needsDark` apps are generated and applied (unless `needsReview`) and a notification with Undo is posted.
-- **StateStore.** JSON in `/Library/Application Support/AutoDark/`: per app the bundle ID, path, light icon hash, applied icns hash, saved previous custom icon, opt-in status.
+- XPC interface: `apply(app, icns)`, `revert(app)`, `revertAll()`, `status()`. Each side checks the other's code signature: Apple-issued certificate, team `V8K8L3ZSD5`, and the exact identifier (`com.magicelklabs.autodark` for the app, `com.magicelklabs.autodark.helper` for the helper).
+- The helper only writes. It never makes icons: drawing needs the user's session (appearance, Icon Services), which a root daemon doesn't have. The app generates the icns and sends it.
+- It refuses anything that isn't a real `.app` folder (not a link) directly in `/Applications` or a user's `~/Applications`, or one folder below, and any data that doesn't parse as an icns.
+- **CustomIconWriter.** Writes `<App>.app/Icon\r` with the icns as an `'icns'` resource ID -16455 in the resource fork, sets the `kHasCustomIcon` Finder flag on the bundle and the invisible flag on `Icon\r`, marks `Icon\r` with the `com.magicelklabs.autodark` xattr, then touches the bundle. `Icon\r` belongs to the bundle's owner. Revert deletes `Icon\r` and clears the flag, or restores the saved custom icon.
+- **AppWatcher.** FSEvents on the Applications folders. When an applied app loses its custom icon (an app update replaces the bundle), the helper puts the stored icns back if the light icon's fingerprint (a hash of the catalog or icns file) is unchanged. If the update brought a new light icon, the record becomes `needsNewIcon` and the app makes a new dark icon. If the user set their own icon over AutoDark's, theirs wins and the record is dropped.
+- **StateStore.** In `/Library/Application Support/AutoDark/`: `state.json` with per app the path, bundle ID, light fingerprint, state, and the names of the applied icns and the saved previous custom icon, which sit beside it in `icons/` and `previous/`, named by hash.
+
+### App-side background work
+
+- **Dock refresh.** After a batch the app (as the user) deletes the Dock's icon cache in the user cache folder and restarts the Dock once, same as Replacicon.
+- **Auto mode and icon updates.** The app, launched at login, watches the same folders. In auto mode it generates and applies new `needsDark` apps (unless `needsReview`) and posts a notification with Undo. It also regenerates apps the helper marked `needsNewIcon`.
 
 ## UI
 

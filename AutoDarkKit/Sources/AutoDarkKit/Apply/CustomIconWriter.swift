@@ -76,7 +76,12 @@ public enum CustomIconWriter {
             guard FileManager.default.createFile(atPath: icon.path, contents: Data()) else {
                 throw CustomIconError.xattr(icon.path, errno)
             }
+            // The helper runs as root; the file should belong to whoever owns the app, as Finder's would.
+            var owner = stat()
+            if stat(bundle.path, &owner) == 0 { chown(icon.path, owner.st_uid, owner.st_gid) }
         }
+        // A resource fork is written like file contents: a shorter one would leave the old one's tail behind.
+        removexattr(icon.path, resourceForkAttr, XATTR_NOFOLLOW)
         try setXattr(icon.path, resourceForkAttr, resourceFork)
         removexattr(icon.path, autoDarkMarkerAttr, XATTR_NOFOLLOW)
         try setFinderFlags(icon.path, isInvisibleFlag)

@@ -65,6 +65,18 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         #expect(c.r > 0.8 && c.g < 0.2 && c.b < 0.2)
     }
 
+    @Test func icnsHoldsTheLightIconAndTheDarkSet() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.black) }
+        let icns = try IcnsFile(data: generator.generate(light: light).icns(light: light))
+        let dark = try #require(icns.darkSet)
+
+        #expect(icns.entries.map(\.type) == IcnsBuilder.sizeTypes.map(\.type))
+        #expect(dark.entries.map(\.type) == IcnsBuilder.sizeTypes.map(\.type))
+        #expect(pixel(try icns.image(for: "ic10"), 512, 512).luminance < 0.1)
+        #expect(pixel(try dark.image(for: "ic10"), 512, 512).luminance > 0.7)
+        #expect(pixel(try dark.image(for: "ic11"), 16, 16).luminance > 0.5)
+    }
+
     @Test func blackLogoIsLightenedToStayVisible() throws {
         let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.black) }
         let dark = try generator.generate(light: light)

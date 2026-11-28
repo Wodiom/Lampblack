@@ -6,6 +6,7 @@ let usage = """
 usage:
   autodark-cli apply <icon.icns> <App.app>   set a custom icon (light + embedded dark set)
   autodark-cli revert <App.app>              remove the custom icon
+  autodark-cli generate <App.app> <out.icns>  write the icns AutoDark would apply (light + generated dark)
   autodark-cli info <icon.icns>              list entries, including the dark set
   autodark-cli sheet <out.png> <App.app>...  draw light / macOS dark / AutoDark dark per app; writes nothing to apps
   autodark-cli scan [folder...]              group installed apps by what their icon needs; writes nothing
@@ -47,6 +48,12 @@ do {
                 print(line)
             }
         }
+    case ("generate", 3):
+        let app = URL(fileURLWithPath: args[1])
+        let light = try AppIconSource.originalLightIcon(of: app)
+        let dark = try DarkGenerator(plate: PlateCapture.capture()).generate(light: light)
+        try dark.icns(light: light).write(to: URL(fileURLWithPath: args[2]))
+        print(dark.needsReview.map { "wrote \(args[2]) (needs a look: \($0))" } ?? "wrote \(args[2])")
     case ("info", 2):
         let icns = try IcnsFile(data: Data(contentsOf: URL(fileURLWithPath: args[1])))
         print("light:", icns.entries.map(\.type).joined(separator: " "))

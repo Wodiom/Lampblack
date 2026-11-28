@@ -82,4 +82,16 @@ import Testing
 
         #expect(try FileManager.default.subpathsOfDirectory(atPath: contents.path).sorted() == before)
     }
+
+    @Test func smallerIconFullyReplacesALargerOne() throws {
+        let folder = try TempFolder()
+        let app = try sampleApp(folder)
+        _ = try CustomIconWriter.apply(icns: Data(repeating: 7, count: 500_000), to: app.url)
+
+        let small = try IcnsBuilder.build(light: red, dark: blue)
+        _ = try CustomIconWriter.apply(icns: small, to: app.url)
+
+        let fork = try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr)
+        #expect(fork == CustomIconWriter.resourceFork(icns: small))
+    }
 }

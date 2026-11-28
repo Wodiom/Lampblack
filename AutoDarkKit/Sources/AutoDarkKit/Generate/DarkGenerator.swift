@@ -11,6 +11,14 @@ public struct DarkIcon: @unchecked Sendable {
     public let keepsSystemLook: Bool
 
     public func image(pixels: Int) -> CGImage? { images[pixels] }
+
+    /// The icns AutoDark applies: `light` (the icon the app shows today) with this icon as its dark set.
+    public func icns(light: CGImage) throws -> Data {
+        try IcnsBuilder.build(light: { _ in light }, dark: { pixels in
+            guard let image = images[pixels] else { throw PlateCaptureError.renderFailed(pixels) }
+            return image
+        })
+    }
 }
 
 /// Puts a light icon's logo on the system's own dark plate.

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CryptoKit
 import Foundation
 
 public enum AppIconSourceError: Error, Equatable {
@@ -36,6 +37,27 @@ public enum AppIconSource {
         // as long as it has no custom icon (custom icons go through customLightIcon).
         if wrapped != nil, !CustomIconWriter.hasCustomIcon(app) { return try render(NSWorkspace.shared.icon(forFile: app.path)) }
         throw AppIconSourceError.noIcon(app.path)
+    }
+
+    /// A hash of the file macOS reads the app's light icon from (its asset catalog or icns, or the
+    /// Info.plist for iPhone apps without one). It changes whenever the light icon may have changed.
+    public static func fingerprint(of app: URL) throws -> String {
+        let wrapped = wrappedBundle(of: app)
+        guard let bundle = Bundle(url: wrapped ?? app) else { throw AppIconSourceError.noIcon(app.path) }
+        var source: URL?
+        var name = ""
+        if let car = AssetCatalog.url(in: bundle), let icon = AssetCatalog.iconName(of: bundle) {
+            source = car
+            name = icon
+        } else if let file = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String {
+            source = bundle.url(forResource: (file as NSString).deletingPathExtension, withExtension: "icns")
+        }
+        if source == nil, wrapped != nil { source = bundle.bundleURL.appendingPathComponent("Info.plist") }
+        guard let source, let data = try? Data(contentsOf: source) else { throw AppIconSourceError.noIcon(app.path) }
+        var hash = SHA256()
+        hash.update(data: Data(name.utf8))
+        hash.update(data: data)
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     static func wrappedBundle(of app: URL) -> URL? {

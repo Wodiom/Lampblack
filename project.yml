@@ -1,0 +1,87 @@
+name: AutoDark
+options:
+  bundleIdPrefix: com.magicelklabs
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    # Sparkle compares CFBundleVersion, so it moves with every release.
+    CURRENT_PROJECT_VERSION: "$(MARKETING_VERSION)"
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEVELOPMENT_TEAM: "V8K8L3ZSD5"
+    CODE_SIGN_STYLE: Automatic
+    # A real identity is required: Background Task Management won't run a bundled daemon whose
+    # executable has no Team ID, and the helper only accepts the app when both are signed by the team.
+    CODE_SIGN_IDENTITY: Apple Development
+    ENABLE_HARDENED_RUNTIME: true
+packages:
+  AutoDarkKit:
+    path: AutoDarkKit
+targets:
+  AutoDark:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+      - path: Helper/com.magicelklabs.autodark.helper.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchDaemons
+    dependencies:
+      - package: AutoDarkKit
+      # The helper ships inside the app so SMAppService can register it.
+      - target: autodark-helper
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: AutoDark
+        CFBundleDisplayName: AutoDark
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "26.0"
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "Copyright © 2026 Yehonatan Cohen. PolyForm Shield License 1.0.0."
+    entitlements:
+      path: App/AutoDark.entitlements
+      properties:
+        # Unsandboxed: it reads every installed app and talks to a privileged helper. Direct distribution only.
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.autodark
+  autodark-helper:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Helper/Sources
+    dependencies:
+      - package: AutoDarkKit
+    info:
+      path: Helper/Info.plist
+      properties:
+        CFBundleIdentifier: com.magicelklabs.autodark.helper
+        CFBundleName: autodark-helper
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+    settings:
+      base:
+        # The signing identifier the app checks the helper against (HelperIdentity.helperID).
+        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.autodark.helper
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+schemes:
+  AutoDark:
+    build:
+      targets:
+        AutoDark: all
+    test:
+      targets:
+        - package: AutoDarkKit/AutoDarkKitTests

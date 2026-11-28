@@ -26,9 +26,10 @@ autodark/
       Scan/             Scanner, NativeDarkDetector (assetutil)
       Plate/            PlateCapture, PlateCache
       Generate/         LogoExtractor, ContrastFixer, ShadowRenderer, DarkGenerator, QualityCheck
-      Apply/            CustomIconWriter, DockRefresher
-      State/            StateStore, AppRecord
-      XPC/              HelperProtocol, CallerValidator
+      Apply/            CustomIconWriter, IconService, DockRefresher
+      State/            StateStore (AppRecord)
+      XPC/              Helper (protocol, listener, client, signing requirements)
+      Watch/            FolderWatcher
     Sources/autodark-cli/  developer tool: scan, generate, sheet, apply, revert
     Tests/AutoDarkKitTests/
   docs/
@@ -69,13 +70,14 @@ autodark/
 
 ## Phase 4: privileged helper
 
-1. **XPC protocol** in Kit: `apply`, `revert`, `revertAll`, `status`, `setAutoMode`.
-2. **CallerValidator.** Accept only callers signed by team `V8K8L3ZSD5` with the app's bundle ID.
-3. **Helper target.** `SMAppService.daemon` plist in `Contents/Library/LaunchDaemons`; the binary runs CustomIconWriter as root.
-4. **StateStore.** JSON in `/Library/Application Support/AutoDark/`: bundle ID, path, light icon hash, applied icns hash, saved previous custom icon, opt-in.
-5. **DockRefresher.** Clear the Dock icon cache and relaunch the Dock once per batch.
-6. **AppWatcher.** FSEvents on the scanned folders. Re-apply when an applied app's custom icon disappears, regenerating when the light icon changed. Auto mode: generate and apply new `needsDark` apps (not `needsReview`) and post a notification with Undo, sent to the app.
-   - Integration test: replace a temp app copy with a fresh copy (simulated update) and the icon comes back within seconds.
+1. **XPC** in Kit (`XPC/Helper.swift`): `HelperProtocol` (`apply`, `revert`, `revertAll`, `status`), `HelperListener`, `HelperClient`, and `HelperIdentity` with the code-signing requirements both sides check (Apple-issued, team `V8K8L3ZSD5`, exact identifier).
+2. **IconService.** What the helper runs: apply, revert, revertAll, reconcile, with the folder and icns checks. Thread-safe, shared by XPC connections and the watcher.
+3. **Helper target.** `autodark-helper`, embedded in `Contents/MacOS`, launchd plist in `Contents/Library/LaunchDaemons`, `KeepAlive` so it can watch.
+4. **StateStore.** `state.json` plus hash-named `icons/` and `previous/` in `/Library/Application Support/AutoDark/`.
+5. **DockRefresher.** Runs in the app as the user (the Dock cache is per user).
+6. **FolderWatcher.** FSEvents; the helper reconciles on every burst of changes. `setAutoMode` was dropped from the helper: auto mode generates icons, which only the app can do (phase 5).
+   - Tests: IconService on temp copies (apply, re-apply keeps the user's original, refused paths and data, restart, update with same and new icon, watcher brings the icon back), XPC over an anonymous listener, and a caller that fails the requirement is turned away.
+7. **Developer commands** in the app (`AutoDark.app/Contents/MacOS/AutoDark install-helper | status | apply | revert | revert-all | refresh-dock`) until the UI exists.
 
 **Check:** the helper installs on approval; apply, revert and simulated-update re-apply work on temp app copies.
 
@@ -86,8 +88,9 @@ Read `native-mac-ui-rules` and `macos-settings-ui` first; review screens with `u
 1. **Welcome and helper approval:** open System Settings › Login Items and poll `SMAppService.status` until approved.
 2. **Review list:** light and dark icon pairs, a Light/Dark preview toggle, checkboxes (`needsReview` unchecked with its reason), Include for custom-icon apps, and an Apply button with a Dock refresh note. Progress while generating.
 3. **Main window:** tabs Applied, Not applied, Already dark; Revert per app; errors shown on each row.
-4. **Settings:** handle new apps automatically, launch at login, check for updates (Sparkle), Revert all.
-5. **App icon** (`app-icon-composer` skill) once the name is final.
+4. **Background:** launch at login; watch the Applications folders; in auto mode generate and apply new `needsDark` apps (not `needsReview`) with an Undo notification; regenerate apps the helper marks `needsNewIcon`.
+5. **Settings:** handle new apps automatically, launch at login, check for updates (Sparkle), Revert all.
+6. **App icon** (`app-icon-composer` skill) once the name is final.
 
 **Check:** the full first run works on this Mac with real apps, after the owner OKs applying to them.
 
