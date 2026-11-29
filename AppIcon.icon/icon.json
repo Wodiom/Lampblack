@@ -1,0 +1,57 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "display-p3:0.92941,0.90196,0.84706,1.00000",
+      "display-p3:0.83922,0.79608,0.71373,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "smoke.png",
+          "name": "smoke",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:0.62,0.58,0.54,1.00000"
+              }
+            }
+          ],
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "glass": true,
+          "image-name": "lamp.png",
+          "name": "lamp",
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

@@ -36,6 +36,8 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+      - path: AppIcon.icon
+        buildPhase: resources
     dependencies:
       - package: LampblackKit
       # The helper ships inside the app so SMAppService can register it.
@@ -62,6 +64,18 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.lampblack
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    postBuildScripts:
+      # Debug builds rewrite the .app in place, so macOS keeps its cached icon unless the bundle is touched.
+      - name: Refresh icon cache
+        inputFiles:
+          - $(SRCROOT)/AppIcon.icon
+          - $(SRCROOT)/AppIcon.icon/icon.json
+          - $(SRCROOT)/AppIcon.icon/Assets
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/app-icon.stamp
+        script: |
+          touch "${TARGET_BUILD_DIR}/${WRAPPER_NAME}" "${DERIVED_FILE_DIR}/app-icon.stamp"
   lampblack-helper:
     type: tool
     platform: macOS
