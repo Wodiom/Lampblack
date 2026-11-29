@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 
 public enum PlateCaptureError: Error, Equatable {
     case hostSetupFailed(String)
@@ -36,6 +37,67 @@ public enum PlateCapture {
             if let plate = try captureOnce(sizes: sizes) { return plate }
         }
         throw PlateCaptureError.emptyRender
+    }
+
+    /// The plate saved in `folder` when it was captured on this macOS build with this icon style,
+    /// otherwise a fresh capture, saved there. Capturing takes about a second.
+    public static func cached(in folder: URL) throws -> Plate {
+        let file = folder.appendingPathComponent("plate.plist")
+        let key = systemKey
+        if let data = try? Data(contentsOf: file),
+           let stored = try? PropertyListDecoder().decode(StoredPlate.self, from: data),
+           stored.key == key, let plate = stored.plate() {
+            return plate
+        }
+        let plate = try capture()
+        if let stored = try? StoredPlate(key: key, plate: plate) {
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            if let data = try? encoder.encode(stored) {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: file, options: .atomic)
+            }
+        }
+        return plate
+    }
+
+    /// What the plate depends on: the macOS build, and the icon style family (Default/Dark share
+    /// one plate; Clear and Tinted may not). Light, Dark and Automatic are suffixes of one family.
+    public static var systemKey: String {
+        var size = 0
+        sysctlbyname("kern.osversion", nil, &size, nil, 0)
+        var build = [CChar](repeating: 0, count: max(size, 1))
+        sysctlbyname("kern.osversion", &build, &size, nil, 0)
+        var style = UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme") ?? "Regular"
+        for suffix in ["Light", "Dark", "Automatic"] where style.hasSuffix(suffix) {
+            style.removeLast(suffix.count)
+        }
+        return "\(String(cString: build))|\(style.isEmpty ? "Regular" : style)"
+    }
+
+    private struct StoredPlate: Codable {
+        struct Size: Codable {
+            let pixels: Int
+            let png: Data
+        }
+        let key: String
+        let sizes: [Size]
+
+        init(key: String, plate: Plate) throws {
+            self.key = key
+            sizes = try plate.images.map { Size(pixels: $0.key, png: try IcnsBuilder.pngData($0.value)) }
+        }
+
+        func plate() -> Plate? {
+            var images: [Int: CGImage] = [:]
+            for size in sizes {
+                guard let source = CGImageSourceCreateWithData(size.png as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                else { return nil }
+                images[size.pixels] = image
+            }
+            return images.isEmpty ? nil : Plate(images: images)
+        }
     }
 
     /// nil when some size never came back with an opaque middle.

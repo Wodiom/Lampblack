@@ -136,7 +136,7 @@ struct Tile: View {
     }
 
     @ViewBuilder private var icons: some View {
-        if group == .ready, let dark = item.darkImage() {
+        if group == .ready, let dark = item.preview {
             HStack(spacing: 6) {
                 Image(nsImage: item.current).resizable().frame(width: 40, height: 40)
                 Image(systemName: "chevron.compact.right").foregroundStyle(.secondary)

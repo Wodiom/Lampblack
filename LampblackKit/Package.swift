@@ -9,7 +9,9 @@ let package = Package(
         .executable(name: "lampblack-cli", targets: ["lampblack-cli"]),
     ],
     targets: [
-        .target(name: "LampblackKit"),
+        // Icon generation walks every pixel of 1024 px images, which unoptimized code does about
+        // 30 times slower, so Debug builds of the app compile the kit optimized too.
+        .target(name: "LampblackKit", swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]),
         .executableTarget(name: "lampblack-cli", dependencies: ["LampblackKit"]),
         .testTarget(name: "LampblackKitTests", dependencies: ["LampblackKit"]),
     ]

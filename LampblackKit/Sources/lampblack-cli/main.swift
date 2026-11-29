@@ -40,7 +40,7 @@ do {
         print("wrote \(args[1])")
     case ("scan", _):
         let folders = args.count > 1 ? args.dropFirst().map { URL(fileURLWithPath: $0) } : Scanner.defaultFolders
-        let results = Scanner(generator: DarkGenerator(plate: try PlateCapture.capture())).scan(folders: folders)
+        let results = try Scanner(plate: { try PlateCapture.capture() }).scan(folders: folders)
         let groups: [(String, (AppStatus) -> Bool)] = [
             ("Needs a dark icon", { $0 == .needsDark }), ("Has its own dark icon", { $0 == .nativeDark }),
             ("Already fine", { $0 == .alreadyFine }), ("Has your custom icon", { $0 == .hasCustomIcon }),
@@ -51,7 +51,7 @@ do {
             print("\(title) (\(apps.count))")
             for app in apps {
                 var line = "  \(app.name)"
-                if let review = app.dark?.needsReview { line += "  [needs a look: \(review)]" }
+                if let review = app.needsReview { line += "  [needs a look: \(review)]" }
                 if case .failed(let why) = app.status { line += "  [\(why)]" }
                 print(line)
             }

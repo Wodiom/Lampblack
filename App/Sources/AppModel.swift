@@ -11,15 +11,16 @@ struct AppItem: Identifiable {
     /// The icon macOS draws for it right now, in the current appearance.
     let current: NSImage
     /// The dark icon Lampblack made, for apps it can apply to.
-    var dark: DarkIcon?
+    var preview: NSImage?
+    /// Why the dark icon shouldn't be applied without the user looking at it first.
+    var review: String?
     /// The light half of the icns, when it isn't the app's own icon (a custom icon the user included).
     var light: CGImage?
 
     var id: String { url.path }
-    var review: String? { dark?.needsReview }
 
-    func darkImage() -> NSImage? {
-        dark?.image(pixels: 256).map { NSImage(cgImage: $0, size: NSSize(width: 128, height: 128)) }
+    static func preview(_ image: CGImage?) -> NSImage? {
+        image.map { NSImage(cgImage: $0, size: NSSize(width: 128, height: 128)) }
     }
 }
 
@@ -72,7 +73,9 @@ final class AppModel {
 
     private let daemon = SMAppService.daemon(plistName: HelperIdentity.plistName)
     private let client = HelperClient()
-    private var plate: Plate?
+    /// The captured plate and the last scan's results, so launches skip the slow parts.
+    private nonisolated static let cacheFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(HelperIdentity.appBundleID)
 
     private init() {
         autoApply = UserDefaults.standard.bool(forKey: Keys.autoApply)
@@ -177,17 +180,16 @@ final class AppModel {
     func scan() async {
         guard !scanning else { return }
         scanning = true
-        let plate = self.plate
-        let found: (Plate, [ScannedApp])? = await Task.detached(priority: .userInitiated) {
-            guard let plate = try? plate ?? PlateCapture.capture() else { return nil }
-            return (plate, Scanner(generator: DarkGenerator(plate: plate)).scan())
+        let folder = Self.cacheFolder
+        let scanned = await Task.detached(priority: .userInitiated) { () -> [ScannedApp]? in
+            let cache = ScanCache(file: folder.appendingPathComponent("scan.plist"))
+            return try? Scanner(cache: cache, plate: { try PlateCapture.cached(in: folder) }).scan()
         }.value
-        guard let (plate, results) = found else {
+        guard let results = scanned else {
             scanning = false
             alert = "Lampblack couldn't read the system's dark icon style."
             return
         }
-        self.plate = plate
         let records = helper == .ready ? (try? await client.status()) ?? [] : []
         sort(results, applied: Set(records.filter { $0.state == .applied }.map(\.path)))
         rememberInstalledApps()
@@ -201,7 +203,7 @@ final class AppModel {
         var groups: [AppGroup: [AppItem]] = [:]
         for app in results {
             let item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
-                               current: Self.shownIcon(app.url), dark: app.dark)
+                               current: Self.shownIcon(app.url), preview: AppItem.preview(app.preview), review: app.needsReview)
             let group: AppGroup? = if applied.contains(app.url.path) { .applied } else {
                 switch app.status {
                 case .needsDark: .ready
@@ -255,20 +257,27 @@ final class AppModel {
         await apply(items(.ready).filter { selected.contains($0.id) })
     }
 
-    /// Applies dark icons through the helper, refreshes the Dock once, and rescans. Returns the apps that got one.
+    /// Generates and applies dark icons through the helper, refreshes the Dock once, and rescans.
+    /// Returns the apps that got one.
     @discardableResult
     func apply(_ items: [AppItem]) async -> [AppItem] {
         guard !items.isEmpty else { return [] }
         working = true
         defer { working = false }
+        let folder = Self.cacheFolder
+        guard let plate = try? await Task.detached(operation: { try PlateCapture.cached(in: folder) }).value else {
+            alert = "Lampblack couldn't read the system's dark icon style."
+            return []
+        }
+        let generator = DarkGenerator(plate: plate)
         var done: [AppItem] = []
         for item in items {
             do {
-                guard let dark = item.dark else { continue }
                 let url = item.url
                 let given = item.light
                 let icns = try await Task.detached { () throws -> Data in
-                    try dark.icns(light: given ?? AppIconSource.originalLightIcon(of: url))
+                    let light = try given ?? AppIconSource.originalLightIcon(of: url)
+                    return try generator.generate(light: light).icns(light: light)
                 }.value
                 try await client.apply(app: item.url, icns: icns)
                 errors[item.id] = nil
@@ -322,16 +331,17 @@ final class AppModel {
 
     /// Builds a dark icon from the user's own custom icon and moves the app to Ready.
     func include(_ item: AppItem) async {
-        guard let plate else { return }
         let url = item.url
+        let folder = Self.cacheFolder
         do {
             let (light, dark) = try await Task.detached { () throws -> (CGImage, DarkIcon) in
                 let light = try AppIconSource.customLightIcon(of: url)
-                return (light, try DarkGenerator(plate: plate).generate(light: light))
+                return (light, try DarkGenerator(plate: PlateCapture.cached(in: folder)).generate(light: light))
             }.value
             var included = item
             included.light = light
-            included.dark = dark
+            included.preview = AppItem.preview(dark.image(pixels: Scanner.previewPixels))
+            included.review = dark.needsReview
             groups[.custom]?.removeAll { $0.id == item.id }
             groups[.ready, default: []].append(included)
             selected.insert(item.id)

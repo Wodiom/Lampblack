@@ -155,12 +155,51 @@ enum Catalog {
         let system = try Self.app("System", icon: Self.plateIcon, in: folder)
         try Catalog.setBundleIdentifier("com.apple.lampblack-test", of: system)
 
-        let results = Scanner(generator: DarkGenerator(plate: DarkGeneratorTests.plate)).scan(folders: [folder])
+        let results = try Scanner(plate: { DarkGeneratorTests.plate }).scan(folders: [folder])
         let status = Dictionary(uniqueKeysWithValues: results.map { ($0.url.deletingPathExtension().lastPathComponent, $0.status) })
         #expect(status == [
             "Native": .nativeDark, "Needs": .needsDark, "Nested": .needsDark, "Free": .alreadyFine,
             "Custom": .hasCustomIcon, "Applied": .applied,
         ])
-        #expect(results.first { $0.status == .needsDark }?.dark != nil)
+        #expect(results.first { $0.status == .needsDark }?.preview != nil)
     }
+
+    /// A scan with nothing changed reuses the last one without generating; an app whose icon file
+    /// an update replaced is looked at again.
+    @Test func cachedScanRedoesOnlyChangedApps() throws {
+        let temp = try TempFolder()
+        let folder = temp.url.appendingPathComponent("Applications")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let needs = try Self.app("Needs", icon: Self.plateIcon, in: folder)
+        _ = try Self.app("Free", icon: Self.freeShape, in: folder)
+        let cache = ScanCache(file: temp.url.appendingPathComponent("scan.plist"))
+        let plateAsked = Counter()
+        let scanner = Scanner(cache: cache) {
+            plateAsked.add()
+            return DarkGeneratorTests.plate
+        }
+        func status() throws -> [String: AppStatus] {
+            Dictionary(uniqueKeysWithValues: try scanner.scan(folders: [folder]).map { ($0.url.deletingPathExtension().lastPathComponent, $0.status) })
+        }
+
+        #expect(try status() == ["Needs": .needsDark, "Free": .alreadyFine])
+        #expect(plateAsked.value == 1)
+
+        let cached = try scanner.scan(folders: [folder])
+        #expect(plateAsked.value == 1)
+        #expect(cached.first { $0.status == .needsDark }?.preview?.width == Scanner.previewPixels)
+
+        let icns = needs.appendingPathComponent("Contents/Resources/AppIcon.icns")
+        try FileManager.default.removeItem(at: icns)
+        try Self.lightOnlyIcns(Self.freeShape).write(to: icns)
+        #expect(try status() == ["Needs": .alreadyFine, "Free": .alreadyFine])
+        #expect(plateAsked.value == 2)
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
 }
