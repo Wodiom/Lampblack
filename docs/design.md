@@ -119,4 +119,3 @@ flowchart LR
 ## Open decisions
 
 - Pricing (free, paid with Gumroad license, or free core plus Pro).
-- App icon.
