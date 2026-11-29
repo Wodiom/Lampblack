@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// The Dock keeps its own copy of every icon it has drawn and doesn't notice custom icons change.
@@ -13,6 +14,23 @@ public enum DockRefresher {
         killall.arguments = ["Dock"]
         try? killall.run()
         killall.waitUntilExit()
+    }
+
+    /// Whether any of the apps at `paths` has a tile in the Dock: kept there, or running.
+    /// Restarting the Dock makes it flicker, so it's only worth it when one does.
+    @MainActor
+    public static func showsAny(of paths: [String]) -> Bool {
+        let wanted = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        let tiles = UserDefaults(suiteName: "com.apple.dock")?.array(forKey: "persistent-apps") as? [[String: Any]] ?? []
+        let kept = tiles.compactMap { tile -> String? in
+            guard let data = tile["tile-data"] as? [String: Any], let file = data["file-data"] as? [String: Any],
+                  let string = file["_CFURLString"] as? String, let url = URL(string: string) else { return nil }
+            return url.standardizedFileURL.path
+        }
+        let running = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { $0.bundleURL?.standardizedFileURL.path }
+        return !wanted.isDisjoint(with: kept + running)
     }
 
     /// `getconf DARWIN_USER_CACHE_DIR`.

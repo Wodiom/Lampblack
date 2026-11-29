@@ -11,6 +11,7 @@ import Testing
         let apps = try TempFolder()
         let state = try TempFolder()
         let service = try IconService(stateFolder: state.url, allowedFolders: [apps.url])
+        try service.setAppearance(dark: true)
         let listener = NSXPCListener.anonymous()
         let host = HelperListener(service: service, callerRequirement: nil)
         listener.delegate = host

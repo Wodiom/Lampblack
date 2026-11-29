@@ -25,8 +25,11 @@ public struct AppRecord: Codable, Equatable, Sendable {
 final class StateStore {
     private let folder: URL
     private(set) var records: [AppRecord]
+    /// Whether the Mac was in Dark mode when the app last said; Light until it does.
+    private(set) var dark: Bool
 
     private var stateFile: URL { folder.appendingPathComponent("state.json") }
+    private var appearanceFile: URL { folder.appendingPathComponent("appearance") }
     private var icons: URL { folder.appendingPathComponent("icons") }
     private var previous: URL { folder.appendingPathComponent("previous") }
 
@@ -38,6 +41,12 @@ final class StateStore {
         let file = folder.appendingPathComponent("state.json")
         self.folder = folder
         records = fm.fileExists(atPath: file.path) ? try JSONDecoder().decode([AppRecord].self, from: Data(contentsOf: file)) : []
+        dark = (try? String(contentsOf: folder.appendingPathComponent("appearance"), encoding: .utf8)) == "dark"
+    }
+
+    func setDark(_ dark: Bool) throws {
+        try Data((dark ? "dark" : "light").utf8).write(to: appearanceFile, options: .atomic)
+        self.dark = dark
     }
 
     func record(for path: String) -> AppRecord? { records.first { $0.path == path } }

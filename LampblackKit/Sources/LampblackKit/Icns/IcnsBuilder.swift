@@ -31,6 +31,17 @@ public enum IcnsBuilder {
         return file(body: body)
     }
 
+    /// An icns holding `entries` as they are, such as the dark set lifted out of a full icon.
+    public static func icns(entries: [IcnsEntry]) -> Data {
+        var body = Data()
+        for entry in entries {
+            body.append(Data(entry.type.utf8))
+            body.appendUInt32(UInt32(entry.payload.count + 8))
+            body.append(entry.payload)
+        }
+        return file(body: body)
+    }
+
     private static func file(body: Data) -> Data {
         var file = Data("icns".utf8)
         file.appendUInt32(UInt32(body.count + 8))

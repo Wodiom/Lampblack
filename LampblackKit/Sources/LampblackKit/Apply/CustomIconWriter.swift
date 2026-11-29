@@ -31,10 +31,16 @@ public enum CustomIconWriter {
             && FileManager.default.fileExists(atPath: iconFile(bundle).path)
     }
 
+    /// The bundle's custom icon, if it has one.
+    public static func customIcon(_ bundle: URL) -> PreviousIcon? {
+        guard hasCustomIcon(bundle) else { return nil }
+        return try? PreviousIcon(resourceFork: getXattr(iconFile(bundle).path, resourceForkAttr))
+    }
+
     /// Writes `icns` as the bundle's custom icon. Returns the custom icon it replaced, if any.
     @discardableResult
     public static func apply(icns: Data, to bundle: URL) throws -> PreviousIcon? {
-        let previous = hasCustomIcon(bundle) ? try? PreviousIcon(resourceFork: getXattr(iconFile(bundle).path, resourceForkAttr)) : nil
+        let previous = customIcon(bundle)
         try write(resourceFork: resourceFork(icns: icns), to: bundle)
         try setXattr(iconFile(bundle).path, lampblackMarkerAttr, Data([1]))
         return previous

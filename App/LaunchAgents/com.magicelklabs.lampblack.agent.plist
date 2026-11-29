@@ -4,7 +4,7 @@
 <dict>
 	<key>Label</key>
 	<string>com.magicelklabs.lampblack.agent</string>
-	<!-- Auto mode: Lampblack runs at login without a window and gives new apps dark icons. -->
+	<!-- Lampblack runs at login without a window: it switches icons between Light and Dark and, in auto mode, gives new apps dark icons. -->
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/Lampblack</string>
 	<key>ProgramArguments</key>

@@ -1,6 +1,7 @@
 import AppKit
 import LampblackKit
 import Observation
+import os
 import ServiceManagement
 
 /// An app as the window shows it.
@@ -106,6 +107,48 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(1))
             refreshHelper()
         }
+        if helper == .ready { await helperReady() }
+    }
+
+    /// Once the helper runs, Lampblack starts at login to keep icons in step with the appearance.
+    func helperReady() async {
+        Background.shared.startAtLogin()
+        await appearanceChanged()
+    }
+
+    // MARK: Appearance
+
+    /// Whether macOS draws app icons dark. That's the "Icon & widget style" in Appearance settings,
+    /// separate from Light/Dark mode: Default is light (no value stored), Dark is dark when set to
+    /// Always (`RegularDark`) and follows Light/Dark mode when set to Auto (`RegularAutomatic`).
+    /// Clear and Tinted store the same suffixes.
+    static var iconsAreDark: Bool {
+        let theme = UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme") ?? ""
+        if theme.hasSuffix("Dark") { return true }
+        if theme.hasSuffix("Automatic") { return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+        return false
+    }
+
+    private static let log = Logger(subsystem: "com.magicelklabs.lampblack", category: "appearance")
+
+    /// The Dock only draws the first image of a custom icon, so while macOS shows dark icons apps
+    /// carry their dark icon alone, and otherwise Lampblack's icons come off. The Dock rereads icons
+    /// only when it restarts, so it's restarted when one of the changed apps is in it.
+    func appearanceChanged() async {
+        let dark = Self.iconsAreDark
+        Self.log.info("Icon appearance: \(dark ? "dark" : "light", privacy: .public), helper ready: \(self.helper == .ready, privacy: .public)")
+        guard helper == .ready else { return }
+        let changed: [String]
+        do {
+            changed = try await client.setAppearance(dark: dark)
+        } catch {
+            Self.log.error("Switching icons failed: \(error, privacy: .public)")
+            return
+        }
+        guard !changed.isEmpty else { return }
+        if DockRefresher.showsAny(of: changed) { DockRefresher.refresh() }
+        // Switching to dark icons may have found apps that updated to a new icon in the meantime.
+        await rescan()
     }
 
     /// The helper is credited to Lampblack, so it can write into notarized apps once Lampblack has
@@ -146,23 +189,27 @@ final class AppModel {
         }
         self.plate = plate
         let records = helper == .ready ? (try? await client.status()) ?? [] : []
-        sort(results)
+        sort(results, applied: Set(records.filter { $0.state == .applied }.map(\.path)))
         rememberInstalledApps()
         scanning = false
         await refreshUpdatedApps(records)
     }
 
-    private func sort(_ results: [ScannedApp]) {
+    /// `applied` are the apps the helper looks after. In Light mode they show their own icon, so the
+    /// scan alone would list them as needing one.
+    private func sort(_ results: [ScannedApp], applied: Set<String>) {
         var groups: [AppGroup: [AppItem]] = [:]
         for app in results {
             let item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
                                current: Self.shownIcon(app.url), dark: app.dark)
-            let group: AppGroup? = switch app.status {
-            case .needsDark: .ready
-            case .applied: .applied
-            case .hasCustomIcon: .custom
-            case .nativeDark, .alreadyFine: .alreadyDark
-            case .failed: nil
+            let group: AppGroup? = if applied.contains(app.url.path) { .applied } else {
+                switch app.status {
+                case .needsDark: .ready
+                case .applied: .applied
+                case .hasCustomIcon: .custom
+                case .nativeDark, .alreadyFine: .alreadyDark
+                case .failed: nil
+                }
             }
             if let group { groups[group, default: []].append(item) }
         }
@@ -231,7 +278,7 @@ final class AppModel {
                 if !note(error, for: item) { break }
             }
         }
-        if !done.isEmpty { DockRefresher.refresh() }
+        refreshDock(for: done.map(\.id))
         await rescan()
         return done
     }
@@ -239,31 +286,38 @@ final class AppModel {
     func revert(_ items: [AppItem]) async {
         working = true
         defer { working = false }
-        var any = false
+        var reverted: [String] = []
         for item in items {
             do {
                 try await client.revert(app: item.url)
                 errors[item.id] = nil
-                any = true
+                reverted.append(item.id)
             } catch {
                 if !note(error, for: item) { break }
             }
         }
-        if any { DockRefresher.refresh() }
+        refreshDock(for: reverted)
         await rescan()
     }
 
     func revertAll() async {
         working = true
         defer { working = false }
+        let all = items(.applied).map(\.id)
         do {
             let failed = try await client.revertAll()
             for (path, why) in failed { errors[path] = why }
-            DockRefresher.refresh()
+            refreshDock(for: all.filter { failed[$0] == nil })
         } catch {
             alert = "\(error)"
         }
         await rescan()
+    }
+
+    /// Lampblack's icons are only on apps while macOS shows dark icons; otherwise applying or
+    /// reverting changes nothing the Dock shows.
+    private func refreshDock(for paths: [String]) {
+        if Self.iconsAreDark, DockRefresher.showsAny(of: paths) { DockRefresher.refresh() }
     }
 
     /// Builds a dark icon from the user's own custom icon and moves the app to Ready.

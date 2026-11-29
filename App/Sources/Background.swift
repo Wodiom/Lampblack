@@ -3,8 +3,9 @@ import LampblackKit
 import ServiceManagement
 import UserNotifications
 
-/// Auto mode keeps Lampblack running without a window: a login agent starts it at login with
-/// `--background`, and it watches the Applications folders for new apps.
+/// Lampblack keeps running without a window: a login agent starts it at login with `--background`.
+/// It switches icons when the Mac changes between Light and Dark and, in auto mode, watches the
+/// Applications folders for new apps.
 @MainActor
 final class Background {
     static let shared = Background()
@@ -12,17 +13,44 @@ final class Background {
 
     private let agent = SMAppService.agent(plistName: "com.magicelklabs.lampblack.agent.plist")
     private var watcher: FolderWatcher?
+    private var iconCheck: Timer?
+    private var lastIconsDark: Bool?
 
     /// Started with `--background` by the login agent.
     static var launchedInBackground: Bool { CommandLine.arguments.contains(argument) }
 
+    func startAtLogin() {
+        if agent.status != .enabled { try? agent.register() }
+    }
+
+    /// Keeps the helper's icons in step with whether macOS shows dark icons: the icon style in
+    /// Appearance settings, which can follow Light/Dark mode. Lampblack reads the new value as soon
+    /// as it changes, but the change notification for it never reached Lampblack's process in
+    /// testing (it did reach a bare test app), so the value is checked every couple of seconds.
+    func watchAppearance() {
+        guard iconCheck == nil else { return }
+        checkIconStyle()
+        let timer = Timer(timeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated { Background.shared.checkIconStyle() }
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        iconCheck = timer
+    }
+
+    private func checkIconStyle() {
+        let dark = AppModel.iconsAreDark
+        guard dark != lastIconsDark else { return }
+        lastIconsDark = dark
+        Task { await AppModel.shared.appearanceChanged() }
+    }
+
+    /// Auto mode: watch for new apps.
     func update(enabled: Bool) {
         if enabled {
-            try? agent.register()
             Notifications.requestPermission()
             startWatching()
         } else {
-            agent.unregister { _ in }
             watcher?.stop()
             watcher = nil
         }

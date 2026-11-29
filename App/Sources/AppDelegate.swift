@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = Self.mainMenu()
         Notifications.setUp()
         if model.autoApply { Background.shared.startWatching() }
+        if model.helper == .ready { Background.shared.startAtLogin() }
+        Background.shared.watchAppearance()
         if Background.launchedInBackground {
             NSApp.setActivationPolicy(.accessory)
             Task { await model.foldersChanged() }
@@ -31,12 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Auto mode keeps watching for new apps without a window or a Dock icon.
-        if model.autoApply {
-            NSApp.setActivationPolicy(.accessory)
-            return false
-        }
-        return true
+        // Lampblack keeps switching icons with the appearance without a window or a Dock icon.
+        guard model.helper == .ready else { return true }
+        NSApp.setActivationPolicy(.accessory)
+        return false
     }
 
     func showMainWindow() {

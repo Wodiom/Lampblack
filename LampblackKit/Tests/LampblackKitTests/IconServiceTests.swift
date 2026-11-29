@@ -15,15 +15,25 @@ import Testing
         let service: IconService
     }
 
+    /// The service in Dark mode, where icons are written; tests of Light mode switch it back.
     func setup() throws -> Setup {
         let apps = try TempFolder()
         let state = try TempFolder()
-        return Setup(apps: apps, state: state, service: try IconService(stateFolder: state.url, allowedFolders: [apps.url]))
+        let service = try IconService(stateFolder: state.url, allowedFolders: [apps.url])
+        try service.setAppearance(dark: true)
+        return Setup(apps: apps, state: state, service: service)
     }
 
     func darkIcns() throws -> Data { try IcnsBuilder.build(light: red, dark: blue) }
 
     func lightIcns(_ image: CGImage) throws -> Data { try IcnsBuilder.build(light: image, dark: image) }
+
+    /// The icon on the bundle right now, as the Dock reads it: its first image set.
+    func shownColor(_ app: URL) throws -> Dominant {
+        let fork = try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app).path, CustomIconWriter.resourceForkAttr)
+        let icns = try IcnsFile(data: CustomIconWriter.icns(fromResourceFork: fork))
+        return TestImages.centerColor(of: try #require(icns.largestImage()))
+    }
 
     /// Deletes the bundle and puts a fresh one in its place, the way an updater does.
     func update(_ app: URL, icon: CGImage, in folder: URL) throws {
@@ -157,5 +167,88 @@ import Testing
         }
         watcher.stop()
         #expect(restored)
+    }
+
+    @Test func darkModeWritesTheDarkIconAloneSoTheDockShowsIt() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns())
+
+        #expect(try shownColor(app.url) == .blue)
+        let fork = try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr)
+        #expect(try IcnsFile(data: CustomIconWriter.icns(fromResourceFork: fork)).darkSet == nil)
+    }
+
+    @Test func lightModeTakesTheIconOffAndDarkModePutsItBack() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns())
+
+        #expect(try s.service.setAppearance(dark: false) == [app.url.path])
+        #expect(!CustomIconWriter.hasCustomIcon(app.url))
+        #expect(s.service.records.map(\.state) == [.applied])
+        // An update while in Light mode isn't Lampblack's to undo.
+        #expect(s.service.reconcile().isEmpty)
+
+        #expect(try s.service.setAppearance(dark: true) == [app.url.path])
+        #expect(CustomIconWriter.isLampblackIcon(app.url))
+        #expect(try shownColor(app.url) == .blue)
+        #expect(try s.service.setAppearance(dark: true).isEmpty)
+    }
+
+    @Test func lightModeShowsTheUsersOwnIcon() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        NSWorkspace.shared.setIcon(NSImage(cgImage: green, size: NSSize(width: 512, height: 512)), forFile: app.url.path)
+        let usersFork = try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr)
+        try s.service.apply(app: app.url, icns: darkIcns())
+
+        try s.service.setAppearance(dark: false)
+        #expect(!CustomIconWriter.isLampblackIcon(app.url))
+        #expect(try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr) == usersFork)
+
+        // Back in Dark the user's icon isn't mistaken for one they set after Lampblack's.
+        try s.service.setAppearance(dark: true)
+        #expect(CustomIconWriter.isLampblackIcon(app.url))
+        try s.service.revert(app: app.url)
+        #expect(try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr) == usersFork)
+    }
+
+    @Test func applyingInLightModeWaitsForDarkMode() throws {
+        let s = try setup()
+        try s.service.setAppearance(dark: false)
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        NSWorkspace.shared.setIcon(NSImage(cgImage: green, size: NSSize(width: 512, height: 512)), forFile: app.url.path)
+        let usersFork = try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr)
+
+        try s.service.apply(app: app.url, icns: darkIcns())
+        #expect(!CustomIconWriter.isLampblackIcon(app.url))
+
+        try s.service.setAppearance(dark: true)
+        #expect(try shownColor(app.url) == .blue)
+        try s.service.setAppearance(dark: false)
+        #expect(try CustomIconWriter.getXattr(CustomIconWriter.iconFile(app.url).path, CustomIconWriter.resourceForkAttr) == usersFork)
+    }
+
+    @Test func updateToANewIconWhileInLightModeWaitsForANewDarkIcon() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns())
+        try s.service.setAppearance(dark: false)
+
+        try update(app.url, icon: red, in: s.apps.url)
+        #expect(try s.service.setAppearance(dark: true).isEmpty)
+        #expect(!CustomIconWriter.hasCustomIcon(app.url))
+        #expect(s.service.records.first?.state == .needsNewIcon)
+    }
+
+    @Test func appearanceSurvivesARestart() throws {
+        let s = try setup()
+        try s.service.setAppearance(dark: false)
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+
+        let reopened = try IconService(stateFolder: s.state.url, allowedFolders: [s.apps.url])
+        try reopened.apply(app: app.url, icns: darkIcns())
+        #expect(!CustomIconWriter.hasCustomIcon(app.url))
     }
 }

@@ -27,6 +27,8 @@ public enum HelperIdentity {
     func revertAll(reply: @escaping @Sendable ([String: String]) -> Void)
     /// Replies with JSON-encoded `[HelperRecord]`.
     func status(reply: @escaping @Sendable (Data) -> Void)
+    /// Switches every app to the icon for the appearance; replies with the apps whose icon changed.
+    func setAppearance(dark: Bool, reply: @escaping @Sendable ([String]) -> Void)
 }
 
 /// An app the helper looks after, as the app sees it.
@@ -78,6 +80,10 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         func status(reply: @escaping @Sendable (Data) -> Void) {
             let records = service.records.map { HelperRecord(path: $0.path, state: $0.state) }
             reply((try? JSONEncoder().encode(records)) ?? Data("[]".utf8))
+        }
+
+        func setAppearance(dark: Bool, reply: @escaping @Sendable ([String]) -> Void) {
+            reply((try? service.setAppearance(dark: dark)) ?? [])
         }
 
         private static func run(_ work: () throws -> Void) -> String? {
@@ -144,6 +150,11 @@ public final class HelperClient: @unchecked Sendable {
     public func status() async throws -> [HelperRecord] {
         let data = try await call { helper, done in helper.status(reply: done) }
         return try JSONDecoder().decode([HelperRecord].self, from: data)
+    }
+
+    /// Returns the apps whose icon changed.
+    public func setAppearance(dark: Bool) async throws -> [String] {
+        try await call { helper, done in helper.setAppearance(dark: dark, reply: done) }
     }
 
     private func check(_ error: String?) throws {
