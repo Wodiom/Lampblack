@@ -28,6 +28,7 @@ Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notari
 3. Apple's own icns files (`CoreTypes.bundle/.../TrashIcon.icns` and others) store the dark set as bare entries (no `icns` header) inside the `0xFDD92FA8` entry. Lampblack uses the same layout.
 4. A copy of a real app given a fully transparent icon renders, in Dark, as the bare system plate. It matched macOS's automatic darkening of dosbox exactly (0 differing pixels out of 1,536 sampled), and matched Spyglass's Icon Composer plate within 4/255 (differences only in the glyph shadow).
 5. An empty bundle without an executable renders with a "can't open" badge instead, so the plate capture must use a valid app bundle.
+6. App Management blocks writes into notarized apps (hardened runtime), even from the root helper, with EPERM. A launchd daemon can't use the user's App Management permission: it's stored in the user's TCC database, and the system tccd can't forward the daemon's request there. Full Disk Access granted to Lampblack.app is stored system-wide and does cover its helper (tested 2026-11-29 on Google Docs, Word, Canva, Tern and VS Code). Replacicon works the same way. A root `chmod +a` on a notarized bundle is refused too, so there's no way around it without Full Disk Access.
 
 Not yet verified: the Dock showing the dark custom icon (the Dock was hidden during testing), and Tinted/Clear icon styles.
 
@@ -69,7 +70,7 @@ flowchart LR
 
 ### Privileged helper
 
-- Installed with `SMAppService.daemon`; the user approves it once in System Settings › Login Items.
+- Installed with `SMAppService.daemon`; the user approves it once in System Settings › Login Items, then turns on Full Disk Access for Lampblack (see verified fact 6).
 - XPC interface: `apply(app, icns)`, `revert(app)`, `revertAll()`, `status()`. Each side checks the other's code signature: Apple-issued certificate, team `V8K8L3ZSD5`, and the exact identifier (`com.magicelklabs.lampblack` for the app, `com.magicelklabs.lampblack.helper` for the helper).
 - The helper only writes. It never makes icons: drawing needs the user's session (appearance, Icon Services), which a root daemon doesn't have. The app generates the icns and sends it.
 - It refuses anything that isn't a real `.app` folder (not a link) directly in `/Applications` or a user's `~/Applications`, or one folder below, and any data that doesn't parse as an icns.
@@ -84,7 +85,7 @@ flowchart LR
 
 ## UI
 
-- **First run:** welcome, then helper approval (the app opens System Settings › Login Items and moves on by itself once the helper is allowed), then the main window.
+- **First run:** welcome, then helper approval (the app opens System Settings › Login Items and moves on by itself once the helper is allowed), then Full Disk Access (the app opens Privacy & Security › Full Disk Access and moves on once Lampblack can open the system TCC database), then the main window. Without Full Disk Access the app stays on that step.
 - **Main window** (layout approved by the owner, 2026-11-28): a sidebar with Ready, Applied, Custom Icons and Already Dark, and a grid of tiles.
   - Ready: each tile shows the icon macOS draws today (small) and Lampblack's dark icon (large), with a checkbox. Checked by default; `needsReview` apps start unchecked, the reason in the checkbox's tooltip. An Apply button at the bottom, gray while nothing is checked. The Dock refreshes after Apply.
   - Applied: Revert per app. Custom Icons: Include builds the dark icon from the user's icon and moves the app to Ready. Already Dark: native dark icons and free-standing shapes, no buttons.

@@ -1,13 +1,13 @@
 import LampblackKit
 import SwiftUI
 
-/// The first run until the helper is allowed, then the app list.
+/// The first run until the helper is allowed and Lampblack has Full Disk Access, then the app list.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         Group {
-            if model.helper == .ready {
+            if model.helper == .ready && model.fullDiskAccess {
                 MainView()
             } else {
                 WelcomeView()

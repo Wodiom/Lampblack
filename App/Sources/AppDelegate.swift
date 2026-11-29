@@ -25,6 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Full Disk Access may have been turned off in System Settings while Lampblack was away.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshFullDiskAccess()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // Auto mode keeps watching for new apps without a window or a Dock icon.
         if model.autoApply {

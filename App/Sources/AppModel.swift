@@ -45,6 +45,9 @@ final class AppModel {
     static let shared = AppModel()
 
     private(set) var helper: HelperState = .notRegistered
+    /// The helper writes into notarized apps only while Lampblack has Full Disk Access, so the app
+    /// can't be used without it.
+    private(set) var fullDiskAccess = false
     private(set) var scanning = false
     private(set) var working = false
     private(set) var groups: [AppGroup: [AppItem]] = [:]
@@ -73,6 +76,7 @@ final class AppModel {
     private init() {
         autoApply = UserDefaults.standard.bool(forKey: Keys.autoApply)
         refreshHelper()
+        refreshFullDiskAccess()
     }
 
     func items(_ group: AppGroup) -> [AppItem] { groups[group] ?? [] }
@@ -101,6 +105,27 @@ final class AppModel {
         while helper == .needsApproval {
             try? await Task.sleep(for: .seconds(1))
             refreshHelper()
+        }
+    }
+
+    /// The helper is credited to Lampblack, so it can write into notarized apps once Lampblack has
+    /// Full Disk Access. That's stored system-wide, where a daemon can use it. App Management is
+    /// stored per user, so it can't.
+    func refreshFullDiskAccess() {
+        // Only Full Disk Access lets a process open the system's privacy database.
+        let fd = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
+        fullDiskAccess = fd >= 0
+        if fd >= 0 { close(fd) }
+    }
+
+    /// Opens Full Disk Access in System Settings and waits until the user turns Lampblack on.
+    func requestFullDiskAccess() async {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+        while !fullDiskAccess {
+            try? await Task.sleep(for: .seconds(1))
+            refreshFullDiskAccess()
         }
     }
 
@@ -168,14 +193,11 @@ final class AppModel {
         return image
     }
 
-    /// Apps that lost their dark icon and that the helper couldn't put back itself (macOS App
-    /// Management protects them) get it back here, and apps whose update brought a new light icon
-    /// get a new dark icon.
+    /// Apps the user gave a dark icon that an update replaced with a new light icon get a new dark icon.
     private func refreshUpdatedApps(_ records: [HelperRecord]) async {
+        let updated = Set(records.filter { $0.state == .needsNewIcon }.map(\.path))
         // Apps that just failed are left for the user, or this would retry them on every rescan.
-        let due = items(.ready).filter { item in
-            records.contains { $0.path == item.id } && item.review == nil && errors[item.id] == nil
-        }
+        let due = items(.ready).filter { updated.contains($0.id) && $0.review == nil && errors[$0.id] == nil }
         guard !due.isEmpty else { return }
         await apply(due)
     }
@@ -236,15 +258,7 @@ final class AppModel {
         defer { working = false }
         do {
             let failed = try await client.revertAll()
-            // The ones App Management protects are reverted from here instead.
-            for path in failed.keys {
-                do {
-                    try await client.revert(app: URL(fileURLWithPath: path))
-                } catch {
-                    errors[path] = "\(error)"
-                    if case HelperClientError.needsAppManagement = error { askForAppManagement(error) }
-                }
-            }
+            for (path, why) in failed { errors[path] = why }
             DockRefresher.refresh()
         } catch {
             alert = "\(error)"
@@ -273,28 +287,17 @@ final class AppModel {
     }
 
     /// Records a failure on the app; returns false when the batch should stop: the helper is
-    /// unreachable, or Lampblack needs App Management, which every other protected app needs too.
+    /// unreachable, or Full Disk Access was turned off (the window goes back to asking for it).
     private func note(_ error: Error, for item: AppItem) -> Bool {
-        switch error {
-        case HelperClientError.unreachable:
+        if case HelperClientError.unreachable = error {
             refreshHelper()
             alert = "\(error)"
             return false
-        case HelperClientError.needsAppManagement:
-            errors[item.id] = "\(error)"
-            askForAppManagement(error)
-            return false
-        default:
-            errors[item.id] = "\(error)"
-            return true
         }
-    }
-
-    private func askForAppManagement(_ error: Error) {
-        alert = "\(error)"
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles") {
-            NSWorkspace.shared.open(url)
-        }
+        refreshFullDiskAccess()
+        guard fullDiskAccess else { return false }
+        errors[item.id] = "\(error)"
+        return true
     }
 
     private func rescan() async {

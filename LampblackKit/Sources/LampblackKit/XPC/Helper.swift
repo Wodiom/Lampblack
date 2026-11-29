@@ -20,18 +20,13 @@ public enum HelperIdentity {
 }
 
 /// What the app can ask the helper to do. Errors come back as text: they are only shown to the user.
-/// `blocked` says macOS App Management stopped the helper, so the app has to write the icon itself.
 @objc public protocol HelperProtocol {
-    func apply(path: String, icns: Data, reply: @escaping @Sendable (_ error: String?, _ blocked: Bool) -> Void)
-    func revert(path: String, reply: @escaping @Sendable (_ error: String?, _ blocked: Bool) -> Void)
+    func apply(path: String, icns: Data, reply: @escaping @Sendable (String?) -> Void)
+    func revert(path: String, reply: @escaping @Sendable (String?) -> Void)
     /// Replies with the apps that failed, and why.
     func revertAll(reply: @escaping @Sendable ([String: String]) -> Void)
     /// Replies with JSON-encoded `[HelperRecord]`.
     func status(reply: @escaping @Sendable (Data) -> Void)
-    /// Records an icon the app wrote itself; `previous` is the resource fork of the user's icon it replaced.
-    func record(path: String, icns: Data, previous: Data?, reply: @escaping @Sendable (String?) -> Void)
-    /// The resource fork of the user's icon to put back on revert, if Lampblack replaced one.
-    func previousIcon(path: String, reply: @escaping @Sendable (Data?, String?) -> Void)
 }
 
 /// An app the helper looks after, as the app sees it.
@@ -68,12 +63,12 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         let service: IconService
         init(service: IconService) { self.service = service }
 
-        func apply(path: String, icns: Data, reply: @escaping @Sendable (String?, Bool) -> Void) {
-            Self.reply(reply) { try service.apply(app: URL(fileURLWithPath: path), icns: icns) }
+        func apply(path: String, icns: Data, reply: @escaping @Sendable (String?) -> Void) {
+            reply(Self.run { try service.apply(app: URL(fileURLWithPath: path), icns: icns) })
         }
 
-        func revert(path: String, reply: @escaping @Sendable (String?, Bool) -> Void) {
-            Self.reply(reply) { try service.revert(app: URL(fileURLWithPath: path)) }
+        func revert(path: String, reply: @escaping @Sendable (String?) -> Void) {
+            reply(Self.run { try service.revert(app: URL(fileURLWithPath: path)) })
         }
 
         func revertAll(reply: @escaping @Sendable ([String: String]) -> Void) {
@@ -83,29 +78,6 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         func status(reply: @escaping @Sendable (Data) -> Void) {
             let records = service.records.map { HelperRecord(path: $0.path, state: $0.state) }
             reply((try? JSONEncoder().encode(records)) ?? Data("[]".utf8))
-        }
-
-        func record(path: String, icns: Data, previous: Data?, reply: @escaping @Sendable (String?) -> Void) {
-            reply(Self.run {
-                try service.record(app: URL(fileURLWithPath: path), icns: icns, previous: previous.map(PreviousIcon.init))
-            })
-        }
-
-        func previousIcon(path: String, reply: @escaping @Sendable (Data?, String?) -> Void) {
-            do {
-                reply(try service.previousIcon(app: URL(fileURLWithPath: path))?.resourceFork, nil)
-            } catch {
-                reply(nil, "\(error)")
-            }
-        }
-
-        private static func reply(_ reply: (String?, Bool) -> Void, _ work: () throws -> Void) {
-            do {
-                try work()
-                reply(nil, false)
-            } catch {
-                if case IconServiceError.blocked = error { reply("\(error)", true) } else { reply("\(error)", false) }
-            }
         }
 
         private static func run(_ work: () throws -> Void) -> String? {
@@ -123,20 +95,11 @@ public enum HelperClientError: Error, Equatable, CustomStringConvertible {
     /// The helper isn't installed, isn't approved, or turned the app away.
     case unreachable(String)
     case failed(String)
-    /// macOS App Management stopped both the helper and Lampblack itself.
-    case needsAppManagement(String)
-    /// A notarized app that belongs to the system: App Management stops the helper, and Lampblack
-    /// itself can't write to it. Nothing can change its icon.
-    case protected(String)
 
     public var description: String {
         switch self {
         case .unreachable(let why): "Lampblack's helper couldn't be reached: \(why)"
         case .failed(let why): why
-        case .needsAppManagement(let path):
-            "macOS protects \(FileManager.default.displayName(atPath: path)). Turn on Lampblack in System Settings › Privacy & Security › App Management, then try again."
-        case .protected(let path):
-            "macOS doesn't let any app change the icon of \(FileManager.default.displayName(atPath: path)), because it was installed for all users and is protected."
         }
     }
 }
@@ -165,28 +128,12 @@ public final class HelperClient: @unchecked Sendable {
 
     deinit { connection.invalidate() }
 
-    /// Sets the icon through the helper. When macOS App Management stops the helper, this process
-    /// writes it (it runs as the user, who can allow Lampblack in App Management), and the helper
-    /// records it.
     public func apply(app: URL, icns: Data) async throws {
-        let blocked = try check(await call { helper, done in helper.apply(path: app.path, icns: icns) { done(Reply($0, $1)) } })
-        guard blocked else { return }
-        // Re-applying over Lampblack's own icon must keep the user's icon from before the first apply.
-        let wasOurs = CustomIconWriter.isLampblackIcon(app)
-        let replaced = try writeHere(app) { try CustomIconWriter.apply(icns: icns, to: app) }
-        try check(await call { helper, done in
-            helper.record(path: app.path, icns: icns, previous: wasOurs ? nil : replaced?.resourceFork, reply: done)
-        })
+        try check(await call { helper, done in helper.apply(path: app.path, icns: icns, reply: done) })
     }
 
     public func revert(app: URL) async throws {
-        let blocked = try check(await call { helper, done in helper.revert(path: app.path) { done(Reply($0, $1)) } })
-        guard blocked else { return }
-        let (fork, error) = try await call { helper, done in helper.previousIcon(path: app.path) { done(PreviousReply($0, $1)) } }.values
-        try check(error)
-        try writeHere(app) { try CustomIconWriter.revert(app, restoring: fork.map(PreviousIcon.init)) }
-        // The icon is gone now, so the helper only forgets the app.
-        try check(await call { helper, done in helper.revert(path: app.path) { done(Reply($0, $1)) } })
+        try check(await call { helper, done in helper.revert(path: app.path, reply: done) })
     }
 
     /// Returns the apps that failed, and why.
@@ -197,40 +144,6 @@ public final class HelperClient: @unchecked Sendable {
     public func status() async throws -> [HelperRecord] {
         let data = try await call { helper, done in helper.status(reply: done) }
         return try JSONDecoder().decode([HelperRecord].self, from: data)
-    }
-
-    /// Runs a write to the bundle in this process.
-    @discardableResult
-    private func writeHere<T>(_ app: URL, _ work: () throws -> T) throws -> T {
-        do {
-            return try work()
-        } catch CustomIconError.xattr(_, EPERM) {
-            throw HelperClientError.needsAppManagement(app.path)
-        } catch CustomIconError.xattr(_, EACCES) {
-            // Belongs to root, and macOS refuses the helper even an ACL on it.
-            throw HelperClientError.protected(app.path)
-        }
-    }
-
-    private struct Reply: Sendable {
-        let error: String?
-        let blocked: Bool
-        init(_ error: String?, _ blocked: Bool) { (self.error, self.blocked) = (error, blocked) }
-    }
-
-    private struct PreviousReply: Sendable {
-        let fork: Data?
-        let error: String?
-        init(_ fork: Data?, _ error: String?) { (self.fork, self.error) = (fork, error) }
-        var values: (Data?, String?) { (fork, error) }
-    }
-
-    /// Throws an error the helper sent back; returns whether App Management blocked it.
-    @discardableResult
-    private func check(_ reply: Reply) throws -> Bool {
-        if reply.blocked { return true }
-        try check(reply.error)
-        return false
     }
 
     private func check(_ error: String?) throws {

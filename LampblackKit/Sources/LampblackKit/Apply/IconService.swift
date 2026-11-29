@@ -6,9 +6,9 @@ public enum IconServiceError: Error, Equatable, CustomStringConvertible {
     case badIcon
     case notApplied(String)
     case failed(String)
-    /// macOS App Management stopped the write: the app is notarized, and only an app the user
-    /// allowed in Privacy & Security › App Management may change it. The helper can't be allowed.
-    case blocked(String)
+    /// macOS App Management refused the write: Lampblack doesn't have Full Disk Access, which is
+    /// the only permission the helper can use for notarized apps.
+    case needsFullDiskAccess(String)
 
     public var description: String {
         switch self {
@@ -16,7 +16,8 @@ public enum IconServiceError: Error, Equatable, CustomStringConvertible {
         case .badIcon: "The icon data isn't an icns file."
         case .notApplied(let path): "\(path) doesn't have a Lampblack icon."
         case .failed(let why): why
-        case .blocked(let path): "macOS App Management protects \(path)."
+        case .needsFullDiskAccess(let path):
+            "Lampblack needs Full Disk Access to change the icon of \(FileManager.default.displayName(atPath: path))."
         }
     }
 }
@@ -56,39 +57,6 @@ public final class IconService: @unchecked Sendable {
             let previous = try wasOurs ? existing?.previousIcon : replaced.map { try store.storePrevious($0.resourceFork) }
             try store.save(AppRecord(path: path, bundleID: Bundle(url: app)?.bundleIdentifier, lightFingerprint: fingerprint,
                                      icon: store.storeIcon(icns), previousIcon: previous ?? existing?.previousIcon, state: .applied))
-        }
-    }
-
-    /// Remembers an icon the app wrote itself after `apply` was blocked. `previous` is the user's
-    /// own custom icon that the app's write replaced, if it replaced one.
-    public func record(app: URL, icns: Data, previous: PreviousIcon?) throws {
-        try lock.withLock {
-            let path = try checked(app)
-            guard (try? IcnsFile(data: icns)) != nil else { throw IconServiceError.badIcon }
-            guard CustomIconWriter.isLampblackIcon(app) else { throw IconServiceError.notApplied(path) }
-            let existing = store.record(for: path)
-            let stored = try previous.map { try store.storePrevious($0.resourceFork) }
-            try store.save(AppRecord(path: path, bundleID: Bundle(url: app)?.bundleIdentifier,
-                                     lightFingerprint: AppIconSource.fingerprint(of: app), icon: store.storeIcon(icns),
-                                     previousIcon: stored ?? existing?.previousIcon, state: .applied))
-        }
-    }
-
-    /// The user's own custom icon Lampblack replaced on `app`, for the app to put back when it reverts itself.
-    public func previousIcon(app: URL) throws -> PreviousIcon? {
-        try lock.withLock {
-            let path = app.standardizedFileURL.path
-            guard let record = store.record(for: path) else { throw IconServiceError.notApplied(path) }
-            return try record.previousIcon.map { PreviousIcon(resourceFork: try store.previous($0)) }
-        }
-    }
-
-    /// Runs a write to the bundle at `path`, telling an App Management refusal apart from other failures.
-    private func writing<T>(_ path: String, _ work: () throws -> T) throws -> T {
-        do {
-            return try work()
-        } catch CustomIconError.xattr(_, EPERM) {
-            throw IconServiceError.blocked(path)
         }
     }
 
@@ -149,6 +117,16 @@ public final class IconService: @unchecked Sendable {
             try writing(record.path) { try CustomIconWriter.revert(app, restoring: previous) }
         }
         try store.remove(record.path)
+    }
+
+    /// Runs a write to the bundle at `path`. App Management refuses notarized apps with EPERM, even
+    /// to root, unless Lampblack has Full Disk Access.
+    private func writing<T>(_ path: String, _ work: () throws -> T) throws -> T {
+        do {
+            return try work()
+        } catch CustomIconError.xattr(_, EPERM) {
+            throw IconServiceError.needsFullDiskAccess(path)
+        }
     }
 
     /// The bundle's path, once it is known to be a real `.app` folder (not a link) directly in an
