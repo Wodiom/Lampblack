@@ -16,6 +16,11 @@ public enum IcnsBuilder {
         try build(light: { _ in light }, dark: { _ in dark })
     }
 
+    /// An icns with no dark slot, as most apps ship.
+    public static func build(light: CGImage) throws -> Data {
+        try file(body: entries { _ in light })
+    }
+
     /// Per-size sources, for callers that render each size separately.
     public static func build(light: (Int) throws -> CGImage, dark: (Int) throws -> CGImage) throws -> Data {
         var body = try entries { try light($0) }
@@ -23,7 +28,10 @@ public enum IcnsBuilder {
         body.append(IcnsFile.darkTypeBytes)
         body.appendUInt32(UInt32(darkBody.count + 8))
         body.append(darkBody)
+        return file(body: body)
+    }
 
+    private static func file(body: Data) -> Data {
         var file = Data("icns".utf8)
         file.appendUInt32(UInt32(body.count + 8))
         file.append(body)

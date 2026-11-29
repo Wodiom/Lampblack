@@ -10,6 +10,8 @@ usage:
   lampblack-cli info <icon.icns>              list entries, including the dark set
   lampblack-cli sheet <out.png> <App.app>...  draw light / macOS dark / Lampblack dark per app; writes nothing to apps
   lampblack-cli scan [folder...]              group installed apps by what their icon needs; writes nothing
+  lampblack-cli decoys [folder]               write fake apps covering each scan case (default ~/Applications/Lampblack Decoys)
+  lampblack-cli update-decoy <App.app> [--new-icon]  replace a decoy like an app update does
 """
 
 func fail(_ message: String) -> Never {
@@ -27,6 +29,12 @@ do {
     case ("revert", 2):
         try CustomIconWriter.revert(URL(fileURLWithPath: args[1]), restoring: nil)
         print("reverted")
+    case ("decoys", 1...2):
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        try Decoys.make(in: args.count == 2 ? URL(fileURLWithPath: args[1]) : home.appendingPathComponent("Applications/Lampblack Decoys"))
+    case ("update-decoy", 2...3):
+        guard args.count == 2 || args[2] == "--new-icon" else { fail(usage) }
+        try Decoys.update(URL(fileURLWithPath: args[1]), newIcon: args.count == 3)
     case ("sheet", 3...):
         try Sheet.make(apps: args.dropFirst(2).map { URL(fileURLWithPath: $0) }, output: URL(fileURLWithPath: args[1]))
         print("wrote \(args[1])")
