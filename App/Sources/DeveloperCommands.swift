@@ -1,12 +1,12 @@
-import AutoDarkKit
+import LampblackKit
 import Foundation
 import ServiceManagement
 
 /// Commands for trying the helper from a terminal, run as the signed app so the helper accepts them:
-/// `AutoDark.app/Contents/MacOS/AutoDark <command>`.
+/// `Lampblack.app/Contents/MacOS/Lampblack <command>`.
 enum DeveloperCommands {
     static let usage = """
-    usage: AutoDark <command>
+    usage: Lampblack <command>
       install-helper          register the helper; macOS asks for approval in System Settings › Login Items
       remove-helper           unregister the helper
       helper-status           the helper's registration state

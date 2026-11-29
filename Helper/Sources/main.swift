@@ -1,16 +1,16 @@
-import AutoDarkKit
+import LampblackKit
 import Foundation
 
-// AutoDark's privileged helper: a launchd daemon running as root, so it can set icons on apps
+// Lampblack's privileged helper: a launchd daemon running as root, so it can set icons on apps
 // that belong to the system (App Store and installer apps). It only writes custom icons, only on
-// apps in the Applications folders, and only for the signed AutoDark app.
+// apps in the Applications folders, and only for the signed Lampblack app.
 
 let folders = IconService.systemFolders.filter { FileManager.default.fileExists(atPath: $0.path) }
 let service: IconService
 do {
-    service = try IconService(stateFolder: URL(fileURLWithPath: "/Library/Application Support/AutoDark"), allowedFolders: folders)
+    service = try IconService(stateFolder: URL(fileURLWithPath: "/Library/Application Support/Lampblack"), allowedFolders: folders)
 } catch {
-    FileHandle.standardError.write(Data("autodark-helper: can't open its state: \(error)\n".utf8))
+    FileHandle.standardError.write(Data("lampblack-helper: can't open its state: \(error)\n".utf8))
     exit(1)
 }
 

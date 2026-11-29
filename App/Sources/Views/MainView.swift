@@ -1,4 +1,4 @@
-import AutoDarkKit
+import LampblackKit
 import SwiftUI
 
 /// The first run until the helper is allowed, then the app list.

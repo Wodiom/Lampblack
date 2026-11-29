@@ -1,6 +1,6 @@
-# AutoDark: design
+# Lampblack: design
 
-Working name. Status: approved design, not built yet.
+Status: approved design, not built yet.
 
 ## Goal
 
@@ -25,7 +25,7 @@ Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notari
 
 1. A custom icon whose icns carries an embedded dark set in the `0xFDD92FA8` slot switches between Light and Dark in Finder, and `NSWorkspace.icon(forFile:)` returns the matching version per appearance.
 2. `NSWorkspace.setIcon(_:forFile:)` re-encodes the image and drops the dark slot. The resource fork has to be written with the raw icns bytes.
-3. Apple's own icns files (`CoreTypes.bundle/.../TrashIcon.icns` and others) store the dark set as bare entries (no `icns` header) inside the `0xFDD92FA8` entry. AutoDark uses the same layout.
+3. Apple's own icns files (`CoreTypes.bundle/.../TrashIcon.icns` and others) store the dark set as bare entries (no `icns` header) inside the `0xFDD92FA8` entry. Lampblack uses the same layout.
 4. A copy of a real app given a fully transparent icon renders, in Dark, as the bare system plate. It matched macOS's automatic darkening of dosbox exactly (0 differing pixels out of 1,536 sampled), and matched Spyglass's Icon Composer plate within 4/255 (differences only in the glyph shadow).
 5. An empty bundle without an executable renders with a "can't open" badge instead, so the plate capture must use a valid app bundle.
 
@@ -35,9 +35,9 @@ Not yet verified: the Dock showing the dark custom icon (the Dock was hidden dur
 
 ```mermaid
 flowchart LR
-  UI[AutoDark.app<br/>SwiftUI] --> Kit
+  UI[Lampblack.app<br/>SwiftUI] --> Kit
   Helper[Privileged helper<br/>SMAppService daemon] --> Kit
-  Kit[AutoDarkKit framework] --> Scan[Scanner]
+  Kit[LampblackKit framework] --> Scan[Scanner]
   Kit --> Plate[PlateCapture]
   Kit --> Gen[DarkGenerator]
   Kit --> Icns[IcnsBuilder]
@@ -48,14 +48,14 @@ flowchart LR
   Helper --> Store[(StateStore)]
 ```
 
-### AutoDarkKit (shared framework, no UI)
+### LampblackKit (shared framework, no UI)
 
 - **Scanner.** Scans `/Applications` and `~/Applications` (top level and one folder deep). Classifies each app as:
   - `nativeDark`: the icon source macOS uses has a dark version. When the app has an `Assets.car` holding its icon name (`CFBundleIconName`, or `CFBundleIcons` for iOS apps), that catalog decides: a rendition with appearance `NSAppearanceNameDarkAqua` or `UIAppearanceDark` (Icon Composer icons compile to these). Otherwise its `CFBundleIconFile` icns decides: a `0xFDD92FA8` dark set. A catalog icon wins over the icns even when they differ (AppCleaner, Scientific Calculator Plus 991), so the light icon is read from the catalog too.
   - `needsDark`: no native dark icon, no custom icon.
-  - `alreadyFine`: a free-standing shape (no plate of its own). macOS already sets it whole on its dark plate, which is what AutoDark would make, so it is left alone.
-  - `hasCustomIcon`: has a custom icon not written by AutoDark.
-  - `applied`: has an AutoDark custom icon (its `Icon\r` file carries the `com.magicelklabs.autodark` xattr).
+  - `alreadyFine`: a free-standing shape (no plate of its own). macOS already sets it whole on its dark plate, which is what Lampblack would make, so it is left alone.
+  - `hasCustomIcon`: has a custom icon not written by Lampblack.
+  - `applied`: has a Lampblack custom icon (its `Icon\r` file carries the `com.magicelklabs.lampblack` xattr).
   - Skips Apple system apps and anything not an `.app` bundle.
 - **PlateCapture.** Holds a tiny bundled valid app (a "plate host") with a fully transparent icns. Copies it to a temp folder, registers it, renders `NSWorkspace.icon(forFile:)` in `darkAqua` at 16, 32, 64, 128, 256, 512 and 1024 px, and caches the bitmaps per OS build (`ProductBuildVersion`). The cache is rebuilt after every macOS update. Also derives the plate mask (alpha) from these renders.
 - **DarkGenerator.** Input: the light icon at 1024 px (from the app's icns or `Assets.car`, or the user's existing custom icon when opted in). Steps:
@@ -70,12 +70,12 @@ flowchart LR
 ### Privileged helper
 
 - Installed with `SMAppService.daemon`; the user approves it once in System Settings › Login Items.
-- XPC interface: `apply(app, icns)`, `revert(app)`, `revertAll()`, `status()`. Each side checks the other's code signature: Apple-issued certificate, team `V8K8L3ZSD5`, and the exact identifier (`com.magicelklabs.autodark` for the app, `com.magicelklabs.autodark.helper` for the helper).
+- XPC interface: `apply(app, icns)`, `revert(app)`, `revertAll()`, `status()`. Each side checks the other's code signature: Apple-issued certificate, team `V8K8L3ZSD5`, and the exact identifier (`com.magicelklabs.lampblack` for the app, `com.magicelklabs.lampblack.helper` for the helper).
 - The helper only writes. It never makes icons: drawing needs the user's session (appearance, Icon Services), which a root daemon doesn't have. The app generates the icns and sends it.
 - It refuses anything that isn't a real `.app` folder (not a link) directly in `/Applications` or a user's `~/Applications`, or one folder below, and any data that doesn't parse as an icns.
-- **CustomIconWriter.** Writes `<App>.app/Icon\r` with the icns as an `'icns'` resource ID -16455 in the resource fork, sets the `kHasCustomIcon` Finder flag on the bundle and the invisible flag on `Icon\r`, marks `Icon\r` with the `com.magicelklabs.autodark` xattr, then touches the bundle. `Icon\r` belongs to the bundle's owner. Revert deletes `Icon\r` and clears the flag, or restores the saved custom icon.
-- **AppWatcher.** FSEvents on the Applications folders. When an applied app loses its custom icon (an app update replaces the bundle), the helper puts the stored icns back if the light icon's fingerprint (a hash of the catalog or icns file) is unchanged. If the update brought a new light icon, the record becomes `needsNewIcon` and the app makes a new dark icon. If the user set their own icon over AutoDark's, theirs wins and the record is dropped.
-- **StateStore.** In `/Library/Application Support/AutoDark/`: `state.json` with per app the path, bundle ID, light fingerprint, state, and the names of the applied icns and the saved previous custom icon, which sit beside it in `icons/` and `previous/`, named by hash.
+- **CustomIconWriter.** Writes `<App>.app/Icon\r` with the icns as an `'icns'` resource ID -16455 in the resource fork, sets the `kHasCustomIcon` Finder flag on the bundle and the invisible flag on `Icon\r`, marks `Icon\r` with the `com.magicelklabs.lampblack` xattr, then touches the bundle. `Icon\r` belongs to the bundle's owner. Revert deletes `Icon\r` and clears the flag, or restores the saved custom icon.
+- **AppWatcher.** FSEvents on the Applications folders. When an applied app loses its custom icon (an app update replaces the bundle), the helper puts the stored icns back if the light icon's fingerprint (a hash of the catalog or icns file) is unchanged. If the update brought a new light icon, the record becomes `needsNewIcon` and the app makes a new dark icon. If the user set their own icon over Lampblack's, theirs wins and the record is dropped.
+- **StateStore.** In `/Library/Application Support/Lampblack/`: `state.json` with per app the path, bundle ID, light fingerprint, state, and the names of the applied icns and the saved previous custom icon, which sit beside it in `icons/` and `previous/`, named by hash.
 
 ### App-side background work
 
@@ -86,11 +86,11 @@ flowchart LR
 
 - **First run:** welcome, then helper approval (the app opens System Settings › Login Items and moves on by itself once the helper is allowed), then the main window.
 - **Main window** (layout approved by the owner, 2026-11-28): a sidebar with Ready, Applied, Custom Icons and Already Dark, and a grid of tiles.
-  - Ready: each tile shows the icon macOS draws today (small) and AutoDark's dark icon (large), with a checkbox. Checked by default; `needsReview` apps start unchecked, the reason in the checkbox's tooltip. An Apply button at the bottom, gray while nothing is checked. The Dock refreshes after Apply.
+  - Ready: each tile shows the icon macOS draws today (small) and Lampblack's dark icon (large), with a checkbox. Checked by default; `needsReview` apps start unchecked, the reason in the checkbox's tooltip. An Apply button at the bottom, gray while nothing is checked. The Dock refreshes after Apply.
   - Applied: Revert per app. Custom Icons: Include builds the dark icon from the user's icon and moves the app to Ready. Already Dark: native dark icons and free-standing shapes, no buttons.
   - Errors show as a red mark on the tile, the reason in its tooltip.
   - No Light/Dark preview toggle: Light mode keeps the app's own icon, so there is nothing to preview.
-- **Settings:** "Give new apps dark icons automatically" and Revert All. Turning auto mode on registers a login agent that starts AutoDark with `--background` (no window, no Dock icon) to watch for new apps; it is the only reason to run at login, so there is no separate launch-at-login setting. Check for updates arrives with Sparkle in the release phase.
+- **Settings:** "Give new apps dark icons automatically" and Revert All. Turning auto mode on registers a login agent that starts Lampblack with `--background` (no window, no Dock icon) to watch for new apps; it is the only reason to run at login, so there is no separate launch-at-login setting. Check for updates arrives with Sparkle in the release phase.
 - No menu bar item in version 1.
 - Follows the native-mac-ui-rules and macos-settings-ui conventions.
 
@@ -119,4 +119,4 @@ flowchart LR
 ## Open decisions
 
 - Pricing (free, paid with Gumroad license, or free core plus Pro).
-- Final app name and icon.
+- App icon.

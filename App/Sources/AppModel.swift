@@ -1,5 +1,5 @@
 import AppKit
-import AutoDarkKit
+import LampblackKit
 import Observation
 import ServiceManagement
 
@@ -9,7 +9,7 @@ struct AppItem: Identifiable {
     let name: String
     /// The icon macOS draws for it right now, in the current appearance.
     let current: NSImage
-    /// The dark icon AutoDark made, for apps it can apply to.
+    /// The dark icon Lampblack made, for apps it can apply to.
     var dark: DarkIcon?
     /// The light half of the icns, when it isn't the app's own icon (a custom icon the user included).
     var light: CGImage?
@@ -116,7 +116,7 @@ final class AppModel {
         }.value
         guard let (plate, results) = found else {
             scanning = false
-            alert = "AutoDark couldn't read the system's dark icon style."
+            alert = "Lampblack couldn't read the system's dark icon style."
             return
         }
         self.plate = plate

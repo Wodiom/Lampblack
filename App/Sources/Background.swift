@@ -1,16 +1,16 @@
 import AppKit
-import AutoDarkKit
+import LampblackKit
 import ServiceManagement
 import UserNotifications
 
-/// Auto mode keeps AutoDark running without a window: a login agent starts it at login with
+/// Auto mode keeps Lampblack running without a window: a login agent starts it at login with
 /// `--background`, and it watches the Applications folders for new apps.
 @MainActor
 final class Background {
     static let shared = Background()
     static let argument = "--background"
 
-    private let agent = SMAppService.agent(plistName: "com.magicelklabs.autodark.agent.plist")
+    private let agent = SMAppService.agent(plistName: "com.magicelklabs.lampblack.agent.plist")
     private var watcher: FolderWatcher?
 
     /// Started with `--background` by the login agent.

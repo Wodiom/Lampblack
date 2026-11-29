@@ -1,0 +1,83 @@
+import CoreGraphics
+import Foundation
+
+/// A generated dark icon at every icns size.
+public struct DarkIcon: @unchecked Sendable {
+    let images: [Int: CGImage]
+    /// Why this icon shouldn't be applied without the user looking at it first.
+    public let needsReview: String?
+    /// A free-standing shape: macOS already sets it whole on its dark plate, so the generated icon
+    /// looks the same as what macOS shows today and isn't worth applying.
+    public let keepsSystemLook: Bool
+
+    public func image(pixels: Int) -> CGImage? { images[pixels] }
+
+    /// The icns Lampblack applies: `light` (the icon the app shows today) with this icon as its dark set.
+    public func icns(light: CGImage) throws -> Data {
+        try IcnsBuilder.build(light: { _ in light }, dark: { pixels in
+            guard let image = images[pixels] else { throw PlateCaptureError.renderFailed(pixels) }
+            return image
+        })
+    }
+}
+
+/// Puts a light icon's logo on the system's own dark plate.
+public struct DarkGenerator: Sendable {
+    let plate: Plate
+    /// Logos covering less or more of the plate than this are probably a misread.
+    static let coverageRange: ClosedRange<Double> = 0.004...0.85
+
+    public init(plate: Plate) { self.plate = plate }
+
+    public func generate(light: CGImage) throws -> DarkIcon {
+        guard let plate1024 = plate.image(pixels: LogoExtractor.size) else { throw PlateCaptureError.renderFailed(LogoExtractor.size) }
+        let mask = try Bitmap(plate1024)
+        var logo = try LogoExtractor.extract(light: light, plateMask: mask)
+        // Free-standing shapes keep their own outline and shading, as macOS shows them today.
+        if logo.hadPlate { ContrastFixer.fix(&logo.layer, plateLuminance: plateLuminance(mask)) }
+        let layer = try logo.layer.cgImage()
+
+        var images: [Int: CGImage] = [:]
+        for pixels in plate.sizes {
+            guard let plateImage = plate.image(pixels: pixels) else { continue }
+            images[pixels] = try composite(layer, on: plateImage, pixels: pixels)
+        }
+        let problem = logo.problem ?? coverageProblem(logo.layer, mask: mask)
+        return DarkIcon(images: images, needsReview: problem, keepsSystemLook: !logo.hadPlate && problem == nil)
+    }
+
+    private func composite(_ layer: CGImage, on plateImage: CGImage, pixels: Int) throws -> CGImage {
+        guard let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw GenerateError.composite }
+        let rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+        ctx.interpolationQuality = .high
+        ctx.draw(plateImage, in: rect)
+        // Soft shadow under the logo, close to Icon Composer's default.
+        let p = CGFloat(pixels)
+        ctx.setShadow(offset: CGSize(width: 0, height: -p * 0.006), blur: p * 0.02,
+                      color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.35))
+        ctx.draw(layer, in: rect)
+        guard let out = ctx.makeImage() else { throw GenerateError.composite }
+        return out
+    }
+
+    private func plateLuminance(_ mask: Bitmap) -> Float {
+        ContrastFixer.luminance(mask.rgb(mask.width / 2, mask.height / 2))
+    }
+
+    private func coverageProblem(_ logo: Bitmap, mask: Bitmap) -> String? {
+        var inside = 0.0, covered = 0.0
+        for y in stride(from: 0, to: logo.height, by: 4) {
+            for x in stride(from: 0, to: logo.width, by: 4) where mask.alpha(x, y) > 0.5 {
+                inside += 1
+                covered += Double(logo.alpha(x, y))
+            }
+        }
+        let share = inside > 0 ? covered / inside : 0
+        if share < Self.coverageRange.lowerBound { return "No logo found on the icon" }
+        if share > Self.coverageRange.upperBound { return "The logo fills almost the whole icon" }
+        return nil
+    }
+}

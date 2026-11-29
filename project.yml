@@ -1,4 +1,4 @@
-name: AutoDark
+name: Lampblack
 options:
   bundleIdPrefix: com.magicelklabs
   deploymentTarget:
@@ -18,28 +18,28 @@ settings:
     CODE_SIGN_IDENTITY: Apple Development
     ENABLE_HARDENED_RUNTIME: true
 packages:
-  AutoDarkKit:
-    path: AutoDarkKit
+  LampblackKit:
+    path: LampblackKit
 targets:
-  AutoDark:
+  Lampblack:
     type: application
     platform: macOS
     sources:
       - path: App/Sources
-      - path: Helper/com.magicelklabs.autodark.helper.plist
+      - path: Helper/com.magicelklabs.lampblack.helper.plist
         buildPhase:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
-      - path: App/LaunchAgents/com.magicelklabs.autodark.agent.plist
+      - path: App/LaunchAgents/com.magicelklabs.lampblack.agent.plist
         buildPhase:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
     dependencies:
-      - package: AutoDarkKit
+      - package: LampblackKit
       # The helper ships inside the app so SMAppService can register it.
-      - target: autodark-helper
+      - target: lampblack-helper
         embed: true
         codeSign: true
         copy:
@@ -47,46 +47,46 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleName: AutoDark
-        CFBundleDisplayName: AutoDark
+        CFBundleName: Lampblack
+        CFBundleDisplayName: Lampblack
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSMinimumSystemVersion: "26.0"
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "Copyright © 2026 Yehonatan Cohen. PolyForm Shield License 1.0.0."
     entitlements:
-      path: App/AutoDark.entitlements
+      path: App/Lampblack.entitlements
       properties:
         # Unsandboxed: it reads every installed app and talks to a privileged helper. Direct distribution only.
         com.apple.security.app-sandbox: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.autodark
-  autodark-helper:
+        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.lampblack
+  lampblack-helper:
     type: tool
     platform: macOS
     sources:
       - path: Helper/Sources
     dependencies:
-      - package: AutoDarkKit
+      - package: LampblackKit
     info:
       path: Helper/Info.plist
       properties:
-        CFBundleIdentifier: com.magicelklabs.autodark.helper
-        CFBundleName: autodark-helper
+        CFBundleIdentifier: com.magicelklabs.lampblack.helper
+        CFBundleName: lampblack-helper
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
     settings:
       base:
         # The signing identifier the app checks the helper against (HelperIdentity.helperID).
-        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.autodark.helper
+        PRODUCT_BUNDLE_IDENTIFIER: com.magicelklabs.lampblack.helper
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
 schemes:
-  AutoDark:
+  Lampblack:
     build:
       targets:
-        AutoDark: all
+        Lampblack: all
     test:
       targets:
-        - package: AutoDarkKit/AutoDarkKitTests
+        - package: LampblackKit/LampblackKitTests

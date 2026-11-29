@@ -1,11 +1,11 @@
-# AutoDark: implementation plan
+# Lampblack: implementation plan
 
 Builds the design in `docs/design.md`. Each phase ends in something that can be checked on its own. Phase 2 stops for the owner's approval of the icon look before any UI or helper work starts.
 
 ## Conventions (same as Lector and Spyglass)
 
 - XcodeGen `project.yml` at the root; the Xcode project is generated, not committed by hand.
-- Shared code in a local Swift package `AutoDarkKit/` (like `LectorKit/`), tested with `swift test`.
+- Shared code in a local Swift package `LampblackKit/` (like `LectorKit/`), tested with `swift test`.
 - Bundle ID prefix `com.magicelklabs`, team `V8K8L3ZSD5`, Swift 6, deployment target macOS 26.0.
 - Sparkle 2.9.5+, appcast attached to every GitHub release.
 - Unsandboxed, Developer ID, notarized. License PolyForm Shield 1.0.0.
@@ -14,14 +14,14 @@ Builds the design in `docs/design.md`. Each phase ends in something that can be 
 ## Layout
 
 ```
-autodark/
+lampblack/
   project.yml
   App/                  SwiftUI app
   Helper/               privileged daemon
   PlateHost/            tiny valid app with a transparent icon (bundled as a resource)
-  AutoDarkKit/
+  LampblackKit/
     Package.swift
-    Sources/AutoDarkKit/
+    Sources/LampblackKit/
       Icns/             IcnsReader, IcnsBuilder
       Scan/             Scanner, NativeDarkDetector (assetutil)
       Plate/            PlateCapture, PlateCache
@@ -30,21 +30,21 @@ autodark/
       State/            StateStore (AppRecord)
       XPC/              Helper (protocol, listener, client, signing requirements)
       Watch/            FolderWatcher
-    Sources/autodark-cli/  developer tool: scan, generate, sheet, apply, revert
-    Tests/AutoDarkKitTests/
+    Sources/lampblack-cli/  developer tool: scan, generate, sheet, apply, revert
+    Tests/LampblackKitTests/
   docs/
 ```
 
 ## Phase 1: icon file plumbing
 
-1. **Package skeleton.** `AutoDarkKit/Package.swift` with the library, the `autodark-cli` executable and the test target.
+1. **Package skeleton.** `LampblackKit/Package.swift` with the library, the `lampblack-cli` executable and the test target.
 2. **IcnsReader.** Parse an icns into typed entries, including a nested `0xFDD92FA8` dark set. Load the best light source at 1024 px from an app: `CFBundleIconFile` icns, or the `CFBundleIconName` image from `Assets.car` through `NSWorkspace`/`NSImage` in Light appearance.
 3. **IcnsBuilder.** Write light entries `ic07–ic14` plus the dark set in `0xFDD92FA8`, matching Apple's layout (bare entries).
    - Test: build, then read back with IcnsReader; the dark slot is present and parses. Compare the structure with `CoreTypes.bundle/.../TrashIcon.icns`.
 4. **CustomIconWriter** (Kit code, run as the user in tests): write `Icon\r` with the `'icns'` resource ID -16455 (resource fork written directly, no `Rez` dependency), set the `kHasCustomIcon` flag on the bundle and the invisible flag on `Icon\r`, touch the bundle. Save any existing custom icon first. `revert` deletes or restores.
    - Integration test on a temp copy of a test app: after apply, `NSWorkspace.icon(forFile:)` in Light and Dark gives the light and dark colours; after revert, the original. Restoring a previous custom icon is covered too.
 
-**Check:** `swift test` passes; `autodark-cli apply --icns test.icns <copy.app>` switches in Finder.
+**Check:** `swift test` passes; `lampblack-cli apply --icns test.icns <copy.app>` switches in Finder.
 
 ## Phase 2: dark icon generation and the comparison sheet
 
@@ -56,7 +56,7 @@ autodark/
 4. **ContrastFixer.** Per connected logo region, measure contrast against the plate; lighten regions below the threshold, keep the rest.
 5. **ShadowRenderer.** Soft drop shadow under the logo. Tune it against Spyglass and Lector rendered in Dark (their Icon Composer shadow).
 6. **DarkGenerator + QualityCheck.** Composite at every size and score logo coverage, contrast and edge artifacts; mark failures `needsReview` with a reason.
-7. **`autodark-cli sheet`.** Scan, generate dark icons for every eligible app, and write a PNG sheet: light icon, generated dark icon, and macOS's current generic dark icon per app, plus the `needsReview` reasons. Writes nothing to any app.
+7. **`lampblack-cli sheet`.** Scan, generate dark icons for every eligible app, and write a PNG sheet: light icon, generated dark icon, and macOS's current generic dark icon per app, plus the `needsReview` reasons. Writes nothing to any app.
 
 **Check, and stop:** show the sheet for the 19 eligible apps to the owner. Tune until the owner approves the look. Nothing below starts before that.
 
@@ -66,18 +66,18 @@ autodark/
 2. **Scanner.** Classify apps in `/Applications` and `~/Applications` (one folder deep) as `nativeDark`, `needsDark`, `alreadyFine`, `hasCustomIcon` or `applied`; skip `com.apple.*` apps.
    - Tests build throwaway apps with catalogs compiled by `actool` (an Icon Composer icon and a classic icon set).
 
-**Check:** `autodark-cli scan` prints the groups.
+**Check:** `lampblack-cli scan` prints the groups.
 
 ## Phase 4: privileged helper
 
 1. **XPC** in Kit (`XPC/Helper.swift`): `HelperProtocol` (`apply`, `revert`, `revertAll`, `status`), `HelperListener`, `HelperClient`, and `HelperIdentity` with the code-signing requirements both sides check (Apple-issued, team `V8K8L3ZSD5`, exact identifier).
 2. **IconService.** What the helper runs: apply, revert, revertAll, reconcile, with the folder and icns checks. Thread-safe, shared by XPC connections and the watcher.
-3. **Helper target.** `autodark-helper`, embedded in `Contents/MacOS`, launchd plist in `Contents/Library/LaunchDaemons`, `KeepAlive` so it can watch.
-4. **StateStore.** `state.json` plus hash-named `icons/` and `previous/` in `/Library/Application Support/AutoDark/`.
+3. **Helper target.** `lampblack-helper`, embedded in `Contents/MacOS`, launchd plist in `Contents/Library/LaunchDaemons`, `KeepAlive` so it can watch.
+4. **StateStore.** `state.json` plus hash-named `icons/` and `previous/` in `/Library/Application Support/Lampblack/`.
 5. **DockRefresher.** Runs in the app as the user (the Dock cache is per user).
 6. **FolderWatcher.** FSEvents; the helper reconciles on every burst of changes. `setAutoMode` was dropped from the helper: auto mode generates icons, which only the app can do (phase 5).
    - Tests: IconService on temp copies (apply, re-apply keeps the user's original, refused paths and data, restart, update with same and new icon, watcher brings the icon back), XPC over an anonymous listener, and a caller that fails the requirement is turned away.
-7. **Developer commands** in the app (`AutoDark.app/Contents/MacOS/AutoDark install-helper | status | apply | revert | revert-all | refresh-dock`) until the UI exists.
+7. **Developer commands** in the app (`Lampblack.app/Contents/MacOS/Lampblack install-helper | status | apply | revert | revert-all | refresh-dock`) until the UI exists.
 
 **Check:** the helper installs on approval; apply, revert and simulated-update re-apply work on temp app copies.
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// First run: what AutoDark does, then allowing its helper. Moves on by itself once the helper is allowed.
+/// First run: what Lampblack does, then allowing its helper. Moves on by itself once the helper is allowed.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @State private var asked = false
@@ -10,14 +10,14 @@ struct WelcomeView: View {
             Spacer()
             if model.helper == .notRegistered && !asked {
                 step(symbol: "circle.lefthalf.filled", title: "Dark icons for every app",
-                     text: "AutoDark gives apps without a dark icon one that matches the rest of your Mac.")
+                     text: "Lampblack gives apps without a dark icon one that matches the rest of your Mac.")
                 Spacer()
                 Button("Continue") { allow() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.extraLarge)
             } else {
-                step(symbol: "lock", title: "Allow AutoDark to change icons",
-                     text: "Turn on AutoDark under Allow in the Background.")
+                step(symbol: "lock", title: "Allow Lampblack to change icons",
+                     text: "Turn on Lampblack under Allow in the Background.")
                 Spacer()
                 Button("Open System Settings") { allow() }
                     .buttonStyle(.borderedProminent)
