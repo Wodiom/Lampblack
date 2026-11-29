@@ -29,8 +29,9 @@ Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notari
 4. A copy of a real app given a fully transparent icon renders, in Dark, as the bare system plate. It matched macOS's automatic darkening of dosbox exactly (0 differing pixels out of 1,536 sampled), and matched Spyglass's Icon Composer plate within 4/255 (differences only in the glyph shadow).
 5. An empty bundle without an executable renders with a "can't open" badge instead, so the plate capture must use a valid app bundle.
 6. App Management blocks writes into notarized apps (hardened runtime), even from the root helper, with EPERM. A launchd daemon can't use the user's App Management permission: it's stored in the user's TCC database, and the system tccd can't forward the daemon's request there. Full Disk Access granted to Lampblack.app is stored system-wide and does cover its helper (tested 2026-11-29 on Google Docs, Word, Canva, Tern and VS Code). Replacicon works the same way. A root `chmod +a` on a notarized bundle is refused too, so there's no way around it without Full Disk Access.
+7. The Dock shows custom icons (a red test icon on a decoy appeared after a Dock restart), but only their light half: it ignores the `0xFDD92FA8` dark set, even after `lsregister -f`, clearing `com.apple.dock.iconcache` and restarting the Dock. The same icns shipped inside a bundle as `CFBundleIconFile` does switch to dark in the Dock. A custom icon whose light slot holds the dark image shows dark in the Dock only after a Dock restart; it doesn't update live (tested 2026-11-29). Replacicon clears the Dock cache, calls `LSRegisterURL` and relaunches the Dock only when a changed app is in the Dock.
 
-Not yet verified: the Dock showing the dark custom icon (the Dock was hidden during testing), and Tinted/Clear icon styles.
+Not yet verified: Tinted/Clear icon styles.
 
 ## Architecture
 
