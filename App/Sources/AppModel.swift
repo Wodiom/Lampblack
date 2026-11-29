@@ -168,10 +168,14 @@ final class AppModel {
         return image
     }
 
-    /// Apps the user gave a dark icon that an update replaced with a new light icon get a new dark icon.
+    /// Apps that lost their dark icon and that the helper couldn't put back itself (macOS App
+    /// Management protects them) get it back here, and apps whose update brought a new light icon
+    /// get a new dark icon.
     private func refreshUpdatedApps(_ records: [HelperRecord]) async {
-        let updated = Set(records.filter { $0.state == .needsNewIcon }.map(\.path))
-        let due = items(.ready).filter { updated.contains($0.id) && $0.review == nil }
+        // Apps that just failed are left for the user, or this would retry them on every rescan.
+        let due = items(.ready).filter { item in
+            records.contains { $0.path == item.id } && item.review == nil && errors[item.id] == nil
+        }
         guard !due.isEmpty else { return }
         await apply(due)
     }
@@ -232,7 +236,15 @@ final class AppModel {
         defer { working = false }
         do {
             let failed = try await client.revertAll()
-            for (path, why) in failed { errors[path] = why }
+            // The ones App Management protects are reverted from here instead.
+            for path in failed.keys {
+                do {
+                    try await client.revert(app: URL(fileURLWithPath: path))
+                } catch {
+                    errors[path] = "\(error)"
+                    if case HelperClientError.needsAppManagement = error { askForAppManagement(error) }
+                }
+            }
             DockRefresher.refresh()
         } catch {
             alert = "\(error)"
@@ -260,15 +272,29 @@ final class AppModel {
         }
     }
 
-    /// Records a failure on the app; returns false when the helper is unreachable, so the batch stops.
+    /// Records a failure on the app; returns false when the batch should stop: the helper is
+    /// unreachable, or Lampblack needs App Management, which every other protected app needs too.
     private func note(_ error: Error, for item: AppItem) -> Bool {
-        if case HelperClientError.unreachable = error {
+        switch error {
+        case HelperClientError.unreachable:
             refreshHelper()
             alert = "\(error)"
             return false
+        case HelperClientError.needsAppManagement:
+            errors[item.id] = "\(error)"
+            askForAppManagement(error)
+            return false
+        default:
+            errors[item.id] = "\(error)"
+            return true
         }
-        errors[item.id] = "\(error)"
-        return true
+    }
+
+    private func askForAppManagement(_ error: Error) {
+        alert = "\(error)"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func rescan() async {

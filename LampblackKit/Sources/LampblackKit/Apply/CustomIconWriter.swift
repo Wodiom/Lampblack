@@ -10,6 +10,7 @@ public enum CustomIconError: Error, Equatable {
 /// A custom icon that was on the bundle before Lampblack replaced it, kept so Revert can put it back.
 public struct PreviousIcon: Codable, Equatable, Sendable {
     public let resourceFork: Data
+    public init(resourceFork: Data) { self.resourceFork = resourceFork }
 }
 
 /// Sets a Finder custom icon on a bundle the same way Finder's Get Info does: an invisible
