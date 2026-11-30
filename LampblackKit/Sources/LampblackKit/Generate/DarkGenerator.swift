@@ -32,9 +32,7 @@ public struct DarkGenerator: Sendable {
     public func generate(light: CGImage) throws -> DarkIcon {
         guard let plate1024 = plate.image(pixels: LogoExtractor.size) else { throw PlateCaptureError.renderFailed(LogoExtractor.size) }
         let mask = try Bitmap(plate1024)
-        var logo = try LogoExtractor.extract(light: light, plateMask: mask)
-        // Free-standing shapes keep their own outline and shading, as macOS shows them today.
-        if logo.hadPlate { ContrastFixer.fix(&logo.layer, plateLuminance: plateLuminance(mask)) }
+        let logo = try Self.logo(light: light, plateMask: mask)
         let layer = try logo.layer.cgImage()
 
         var images: [Int: CGImage] = [:]
@@ -63,8 +61,15 @@ public struct DarkGenerator: Sendable {
         return out
     }
 
-    private func plateLuminance(_ mask: Bitmap) -> Float {
-        ContrastFixer.luminance(mask.rgb(mask.width / 2, mask.height / 2))
+    /// The logo lifted off `light`, coloured for the dark plate. Free-standing shapes keep their
+    /// own outline and shading, as macOS shows them today.
+    static func logo(light: CGImage, plateMask: Bitmap) throws -> ExtractedLogo {
+        var logo = try LogoExtractor.extract(light: light, plateMask: plateMask)
+        guard let background = logo.background else { return logo }
+        let plateLuminance = ContrastFixer.luminance(plateMask.rgb(plateMask.width / 2, plateMask.height / 2))
+        LogoTinter.tint(&logo.layer, background: background, plateMask: plateMask, plateLuminance: plateLuminance)
+        ContrastFixer.fix(&logo.layer, plateLuminance: plateLuminance)
+        return logo
     }
 
     private func coverageProblem(_ logo: Bitmap, mask: Bitmap) -> String? {

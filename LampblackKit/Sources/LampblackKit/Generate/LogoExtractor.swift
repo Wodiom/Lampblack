@@ -8,7 +8,9 @@ struct ExtractedLogo {
     var layer: Bitmap
     /// Set when the light icon's own plate couldn't be modelled cleanly.
     var problem: String?
-    let hadPlate: Bool
+    /// The light icon's own background, when the logo was lifted off one.
+    let background: GradientModel?
+    var hadPlate: Bool { background != nil }
 }
 
 /// Splits a light icon into plate and logo.
@@ -40,7 +42,7 @@ enum LogoExtractor {
         let icon = try Bitmap(light, pixels: size)
         guard let systemPlate = plateMask.opaqueBounds() else { throw GenerateError.emptyPlate }
         guard let iconBounds = icon.opaqueBounds() else {
-            return ExtractedLogo(layer: Bitmap(width: size, height: size), problem: "The icon is empty", hadPlate: false)
+            return ExtractedLogo(layer: Bitmap(width: size, height: size), problem: "The icon is empty", background: nil)
         }
 
         let onPlate = place(icon, from: iconBounds, into: systemPlate)
@@ -48,7 +50,7 @@ enum LogoExtractor {
         if followsIconGrid(iconBounds, systemPlate), hasPlateShape(onPlate, plateMask: plateMask) {
             let model = GradientModel.fit(onPlate, at: bandPixels(systemPlate, mask: plateMask) + cornerRimPixels(systemPlate, mask: plateMask))
             if model.residual <= maxPlateResidual {
-                return ExtractedLogo(layer: logo(from: onPlate, model: model, plateMask: plateMask), problem: nil, hadPlate: true)
+                return ExtractedLogo(layer: logo(from: onPlate, model: model, plateMask: plateMask), problem: nil, background: model)
             }
             // A plate-shaped icon whose background isn't a plain colour or gradient: the whole
             // icon goes on the plate, which rarely looks designed.
@@ -56,7 +58,7 @@ enum LogoExtractor {
         }
         let target = systemPlate.insetBy(dx: systemPlate.width * (1 - freeShapeScale) / 2,
                                          dy: systemPlate.height * (1 - freeShapeScale) / 2)
-        return ExtractedLogo(layer: place(icon, from: iconBounds, into: fit(iconBounds.size, in: target)), problem: problem, hadPlate: false)
+        return ExtractedLogo(layer: place(icon, from: iconBounds, into: fit(iconBounds.size, in: target)), problem: problem, background: nil)
     }
 
     /// Filled where the system plate is solid, and mostly see-through in the plate's rounded corners.

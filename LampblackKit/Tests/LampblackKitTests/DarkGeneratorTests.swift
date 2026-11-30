@@ -153,7 +153,9 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
             let a = pixel(out, x, y), b = pixel(system, x, y)
             #expect(max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) < 0.03, "at \(x),\(y)")
         }
-        #expect(pixel(out, 256, 256).luminance > 0.9)
+        // The white logo takes the gradient, stretched over it: teal at its top left, purple at its bottom right.
+        let topLeft = pixel(out, 211, 211), bottomRight = pixel(out, 301, 301)
+        #expect(topLeft.g > bottomRight.g + 0.2 && bottomRight.r > topLeft.r + 0.1, "\(topLeft) \(bottomRight)")
     }
 
     @Test func darkShadingInsideALightLogoIsKept() throws {
@@ -210,7 +212,21 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         let out = try #require(try generator.generate(light: light).image(pixels: 1024))
         // Top-left image coordinates: the band runs down-right from the disc.
         #expect(try isSystemPlate(out, 760, 820), "long shadow lifted as logo")
-        #expect(pixel(out, 512, 512).luminance > 0.9)
+        let c = pixel(out, 512, 512)
+        #expect(c.b > 0.7 && c.r < 0.3, "white logo should take the plate's blue: \(c)")
+    }
+
+    @Test func colouredDetailInAWhiteLogoKeepsItsColour() throws {
+        let blue = CGColor(srgbRed: 0.1, green: 0.4, blue: 0.9, alpha: 1)
+        let light = SyntheticIcon.make(plate: blue) { ctx in
+            SyntheticIcon.disc(ctx, SyntheticIcon.white, radius: 250)
+            ctx.setFillColor(SyntheticIcon.red)
+            ctx.fill(CGRect(x: 300, y: 490, width: 424, height: 44))
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let disc = pixel(out, 512, 400), stripe = pixel(out, 512, 512)
+        #expect(disc.b > 0.7 && disc.r < 0.3, "\(disc)")
+        #expect(stripe.r > 0.8 && stripe.g < 0.2, "\(stripe)")
     }
 
     @Test func darkPlateIconsAreReplacedToo() throws {
@@ -221,5 +237,7 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         let out = try #require(dark.image(pixels: 1024))
         #expect(try isSystemPlate(out, 512, 140))
         #expect(dark.needsReview == nil)
+        // So dark a plate has no colour worth carrying over: the logo stays white.
+        #expect(pixel(out, 512, 512).luminance > 0.9)
     }
 }
