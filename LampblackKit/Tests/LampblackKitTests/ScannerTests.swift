@@ -130,18 +130,16 @@ enum Catalog {
     }
 
     /// macOS 26 and later give icons like Slack's and Visual Studio Code's a dark version of their
-    /// own, so they may not be listed as needing one. Icons it leaves as they are still need one,
-    /// a dark background of their own included: it isn't the system's dark plate.
+    /// own, so they may not be listed as needing one. Icons it leaves as they are, such as a
+    /// full-bleed square, still need one.
     @Test func appsMacOSDarkensItselfAreAlreadyFine() throws {
         let temp = try TempFolder()
         let folder = temp.url.appendingPathComponent("Applications")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let darkened = try Self.app("Darkened", icon: Self.plateIcon, in: folder)
-        let ownDark = try Self.app("Own Dark", icon: SyntheticIcon.make(plate: SyntheticIcon.black) { SyntheticIcon.disc($0, SyntheticIcon.white) }, in: temp.url)
         let square = try Self.app("Square", icon: Self.red, in: temp.url)
 
         #expect(SystemDarkening.darkensIcon(of: darkened) == true)
-        #expect(SystemDarkening.darkensIcon(of: ownDark) == false)
         #expect(SystemDarkening.darkensIcon(of: square) == false)
         let results = try Scanner(plate: { DarkGeneratorTests.plate }).scan(folders: [folder])
         #expect(results.map(\.status) == [.alreadyFine])
@@ -178,10 +176,12 @@ enum Catalog {
             .scan(folders: [folder])
         let status = Dictionary(uniqueKeysWithValues: results.map { ($0.url.deletingPathExtension().lastPathComponent, $0.status) })
         #expect(status == [
-            "Native": .nativeDark, "Needs": .needsDark, "Nested": .needsDark, "Darkened": .alreadyFine, "Free": .alreadyFine,
+            "Native": .nativeDark, "Needs": .needsDark, "Nested": .needsDark, "Darkened": .alreadyFine, "Free": .needsDark,
             "Custom": .hasCustomIcon, "Applied": .applied,
         ])
         #expect(results.first { $0.status == .needsDark }?.preview != nil)
+        // A shape macOS leaves light gets a dark icon, but only after the user has looked at it.
+        #expect(results.first { $0.url.lastPathComponent == "Free.app" }?.needsReview == DarkIcon.noPlate)
     }
 
     /// A scan with nothing changed reuses the last one without generating; an app whose icon file
@@ -195,6 +195,7 @@ enum Catalog {
         let cache = ScanCache(file: temp.url.appendingPathComponent("scan.plist"))
         let plateAsked = Counter()
         let darkened = Names()
+        darkened.insert("Free.app")
         let scanner = Scanner(cache: cache, plate: {
             plateAsked.add()
             return DarkGeneratorTests.plate

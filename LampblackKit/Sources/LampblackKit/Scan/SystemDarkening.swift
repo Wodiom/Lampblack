@@ -14,9 +14,12 @@ enum SystemDarkening {
     /// Dock and Finder sizes. macOS doesn't treat every size alike (Visual Studio Code keeps its
     /// light icon at 1024 px and gets a dark one at these), so a dark version at any of them counts.
     static let pixels = [128, 256, 512]
-    /// How much darker the middle of the Dark icon must be to count as darkened. Icons macOS
-    /// leaves alone come back unchanged; the ones it darkens drop by 0.3 or more.
-    static let darkenedBy: Float = 0.1
+    /// Mean per-pixel difference (premultiplied RGBA, 0...1) between the Light and Dark icon above
+    /// which macOS counts as having changed it. Icons it leaves alone come back identical (0);
+    /// subtle changes, such as Logseq's teal plate turning black, measure about 0.027. Icons with
+    /// their own dark background that macOS only retouches at the rim (Cursor, Tailscale) stay
+    /// near 0.01 and still need a dark icon.
+    static let changedBy: Float = 0.02
     /// Icon Services can hand out an empty image while it's still rendering a size.
     static let renderTimeout: TimeInterval = 2
 
@@ -24,36 +27,34 @@ enum SystemDarkening {
     static func darkensIcon(of app: URL) -> Bool? {
         guard let icon = IconServices.bundleIcon(app) else { return nil }
         for pixels in pixels {
-            guard let light = brightness(icon, pixels: pixels, dark: false),
-                  let dark = brightness(icon, pixels: pixels, dark: true)
+            guard let light = render(icon, pixels: pixels, dark: false),
+                  let dark = render(icon, pixels: pixels, dark: true)
             else { return nil }
-            if light - dark >= darkenedBy { return true }
+            if difference(light, dark) >= changedBy { return true }
         }
         return false
     }
 
-    /// Mean luminance of the opaque pixels in the middle of the icon.
-    private static func middleBrightness(_ bitmap: Bitmap) -> Float? {
-        var sum: Float = 0, count: Float = 0
-        let step = max(1, bitmap.width / 64)
-        for y in stride(from: bitmap.height / 8, to: bitmap.height * 7 / 8, by: step) {
-            for x in stride(from: bitmap.width / 8, to: bitmap.width * 7 / 8, by: step) where bitmap.alpha(x, y) > 0.5 {
-                sum += ContrastFixer.luminance(bitmap.rgb(x, y))
-                count += 1
-            }
+    private static func difference(_ a: Bitmap, _ b: Bitmap) -> Float {
+        var sum: Float = 0
+        for i in stride(from: 0, to: a.data.count, by: 4) {
+            let alphaA = a.data[i + 3], alphaB = b.data[i + 3]
+            for c in 0..<3 { sum += abs(a.data[i + c] * alphaA - b.data[i + c] * alphaB) }
+            sum += abs(alphaA - alphaB)
         }
-        return count > 0 ? sum / count : nil
+        return sum / Float(a.data.count)
     }
 
-    private static func brightness(_ icon: ISBundleIconType, pixels: Int, dark: Bool) -> Float? {
+    /// The icon at `pixels`, once it has something opaque in it.
+    private static func render(_ icon: ISBundleIconType, pixels: Int, dark: Bool) -> Bitmap? {
         let descriptor = IconServices.descriptorClass.init(size: CGSize(width: pixels / 2, height: pixels / 2), scale: 2)
         descriptor.appearance = dark ? 1 : 0
         let deadline = Date().addingTimeInterval(renderTimeout)
         repeat {
             icon.prepareImages(forDescriptors: [descriptor])
             if let image = icon.image(forDescriptor: descriptor)?.cgImage,
-               let bitmap = try? Bitmap(image), let value = middleBrightness(bitmap) {
-                return value
+               let bitmap = try? Bitmap(image, pixels: pixels), bitmap.alpha(pixels / 2, pixels / 2) > 0.5 {
+                return bitmap
             }
             Thread.sleep(forTimeInterval: 0.05)
         } while Date() < deadline

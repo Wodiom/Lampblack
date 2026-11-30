@@ -122,7 +122,8 @@ public struct Scanner: Sendable {
     private func generated(_ app: URL, stamp: String?, generator: DarkGenerator) -> Step {
         do {
             let dark = try generator.generate(light: AppIconSource.originalLightIcon(of: app))
-            if dark.keepsSystemLook { return finished(app, .alreadyFine, stamp: stamp) }
+            // A free-standing shape macOS sets on its dark plate itself, so `systemDarkens` caught it;
+            // one that reaches here (art filling the whole tile, like Sourcetree) macOS leaves light.
             let preview = dark.image(pixels: Self.previewPixels)
             let entry = stamp.map {
                 ScanCache.Entry(stamp: $0, kind: .needsDark, note: dark.needsReview, preview: preview.flatMap { try? IcnsBuilder.pngData($0) })

@@ -6,9 +6,9 @@ public struct DarkIcon: @unchecked Sendable {
     let images: [Int: CGImage]
     /// Why this icon shouldn't be applied without the user looking at it first.
     public let needsReview: String?
-    /// A free-standing shape: macOS already sets it whole on its dark plate, so the generated icon
-    /// looks the same as what macOS shows today and isn't worth applying.
-    public let keepsSystemLook: Bool
+    /// The icon showed no plate of its own (a free-standing shape, or art filling the whole tile),
+    /// so the whole of it went on the dark plate, which may not be what its maker meant.
+    static let noPlate = "No background found: the whole icon was put on the dark plate"
 
     public func image(pixels: Int) -> CGImage? { images[pixels] }
 
@@ -40,8 +40,8 @@ public struct DarkGenerator: Sendable {
             guard let plateImage = plate.image(pixels: pixels) else { continue }
             images[pixels] = try composite(layer, on: plateImage, pixels: pixels)
         }
-        let problem = logo.problem ?? coverageProblem(logo.layer, mask: mask)
-        return DarkIcon(images: images, needsReview: problem, keepsSystemLook: !logo.hadPlate && problem == nil)
+        let problem = logo.problem ?? (logo.hadPlate ? coverageProblem(logo.layer, mask: mask) : DarkIcon.noPlate)
+        return DarkIcon(images: images, needsReview: problem)
     }
 
     private func composite(_ layer: CGImage, on plateImage: CGImage, pixels: Int) throws -> CGImage {
