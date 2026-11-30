@@ -55,8 +55,8 @@ flowchart LR
 
 - **Scanner.** Scans `/Applications` and `~/Applications` (top level and one folder deep). Classifies each app as:
   - `nativeDark`: the icon source macOS uses has a dark version. When the app has an `Assets.car` holding its icon name (`CFBundleIconName`, or `CFBundleIcons` for iOS apps), that catalog decides: a rendition with appearance `NSAppearanceNameDarkAqua` or `UIAppearanceDark` (Icon Composer icons compile to these). Otherwise its `CFBundleIconFile` icns decides: a `0xFDD92FA8` dark set. A catalog icon wins over the icns even when they differ (AppCleaner, Scientific Calculator Plus 991), so the light icon is read from the catalog too.
-  - `needsDark`: no native dark icon, no custom icon.
-  - `alreadyFine`: a free-standing shape (no plate of its own). macOS already sets it whole on its dark plate, which is what Lampblack would make, so it is left alone.
+  - `needsDark`: no native dark icon, no custom icon, and macOS leaves its icon light in the Dark style.
+  - `alreadyFine`: macOS already shows a dark icon for it. Since macOS 26 the system darkens many icons that ship no dark version (Slack, Visual Studio Code, most icons on a white plate), and some icons are dark to begin with (Screen Studio, Tor Browser). The scanner asks Icon Services (`ISBundleIcon` with an `ISImageDescriptor` whose `appearance` is Light or Dark, whatever the icon style is set to) for the app's icon at 128, 256 and 512 px. The app is left alone when, at any of them, the Dark render's middle is darker than the Light one's by 0.1 or more (relative luminance), or the Dark render's plate (median along a ring 14 % in from the edge) is under 0.05. Free-standing shapes land here too: macOS sets them whole on its dark plate. When Icon Services draws nothing, the app isn't listed and the next scan asks again.
   - `hasCustomIcon`: has a custom icon not written by Lampblack.
   - `applied`: has a Lampblack custom icon (its `Icon\r` file carries the `com.wodiom.lampblack` xattr).
   - Skips Apple system apps and anything not an `.app` bundle.

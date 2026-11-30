@@ -3,8 +3,8 @@ import Foundation
 /// What the slow part of a scan found for each app: reading its asset catalog and generating a dark
 /// icon. Kept on disk, so a scan redoes that only for apps whose icon file changed.
 public struct ScanCache: Sendable {
-    /// Bump when the generator changes what it makes, so older results aren't reused.
-    static let version = 2
+    /// Bump when the generator or the classification changes, so older results aren't reused.
+    static let version = 3
 
     let file: URL
 
