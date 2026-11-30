@@ -7,7 +7,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.helper == .ready && model.fullDiskAccess {
+            if model.license.isLicensed && model.helper == .ready && model.fullDiskAccess {
                 MainView()
             } else {
                 WelcomeView()

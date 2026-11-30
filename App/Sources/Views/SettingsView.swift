@@ -16,6 +16,14 @@ struct SettingsView: View {
                         .disabled(model.items(.applied).isEmpty || model.working)
                 }
             }
+            if let stored = model.license.stored {
+                Section {
+                    LabeledContent("License", value: stored.email ?? "••••••••" + stored.key.suffix(8))
+                    LabeledContent("Move to another Mac") {
+                        Button("Remove License") { model.license.remove() }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

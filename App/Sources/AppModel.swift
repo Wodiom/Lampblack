@@ -58,6 +58,8 @@ final class AppModel {
     private(set) var errors: [String: String] = [:]
     /// Set when the helper couldn't be reached at all.
     var alert: String?
+    let license = LicenseManager(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(HelperIdentity.appBundleID))
 
     var autoApply: Bool {
         didSet {
@@ -140,7 +142,7 @@ final class AppModel {
     func appearanceChanged() async {
         let dark = Self.iconsAreDark
         Self.log.info("Icon appearance: \(dark ? "dark" : "light", privacy: .public), helper ready: \(self.helper == .ready, privacy: .public)")
-        guard helper == .ready else { return }
+        guard helper == .ready, license.isLicensed else { return }
         let changed: [String]
         do {
             changed = try await client.setAppearance(dark: dark)
@@ -261,7 +263,7 @@ final class AppModel {
     /// Returns the apps that got one.
     @discardableResult
     func apply(_ items: [AppItem]) async -> [AppItem] {
-        guard !items.isEmpty else { return [] }
+        guard !items.isEmpty, license.isLicensed else { return [] }
         working = true
         defer { working = false }
         let folder = Self.cacheFolder

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.mainMenu()
+        Task { await model.license.refresh() }
         Notifications.setUp()
         if model.autoApply { Background.shared.startWatching() }
         if model.helper == .ready { Background.shared.startAtLogin() }

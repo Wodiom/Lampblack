@@ -1,22 +1,29 @@
+import AppKit
 import SwiftUI
 
-/// First run: what Lampblack does, allowing its helper, then Full Disk Access. Moves on by itself
-/// once each is allowed.
+/// First run: what Lampblack does, the license key, allowing its helper, then Full Disk Access.
+/// Moves on by itself once each is done.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
-    @State private var asked = false
+    @State private var started = false
     @State private var askedForAccess = false
+    @State private var key = ""
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            if model.helper == .notRegistered && !asked {
+            if model.helper == .notRegistered && !started {
                 step(symbol: "circle.lefthalf.filled", title: "Dark icons for every app",
                      text: "Lampblack gives apps without a dark icon one that matches the rest of your Mac.")
                 Spacer()
-                Button("Continue") { allow() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.extraLarge)
+                Button("Continue") {
+                    started = true
+                    if model.license.isLicensed { allow() }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.extraLarge)
+            } else if !model.license.isLicensed {
+                licenseStep
             } else if model.helper != .ready {
                 step(symbol: "lock", title: "Allow Lampblack to change icons",
                      text: "Turn on Lampblack under Allow in the Background.")
@@ -45,6 +52,37 @@ struct WelcomeView: View {
         }
     }
 
+    @ViewBuilder private var licenseStep: some View {
+        step(symbol: "key", title: "Enter your license key",
+             text: "Polar emailed it to you after you bought Lampblack.")
+        HStack {
+            TextField("License key", text: $key, prompt: Text("Paste your license key"))
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .onSubmit(activate)
+            if model.license.isChecking { ProgressView().controlSize(.small) }
+        }
+        .frame(maxWidth: 340)
+        .padding(.top, 24)
+        if let error = model.license.error {
+            Text(error)
+                .font(.callout)
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+                .padding(.top, 10)
+        }
+        Spacer()
+        HStack(spacing: 12) {
+            Button("Buy for $7") { NSWorkspace.shared.open(LicenseManager.checkoutURL) }
+                .controlSize(.extraLarge)
+            Button("Activate", action: activate)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.extraLarge)
+                .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty || model.license.isChecking)
+        }
+    }
+
     private var waiting: some View {
         HStack(spacing: 6) {
             ProgressView().controlSize(.small)
@@ -55,8 +93,19 @@ struct WelcomeView: View {
         .padding(.top, 12)
     }
 
+    private func activate() {
+        let entered = key
+        Task {
+            await model.license.activate(entered)
+            guard model.license.isLicensed else { return }
+            key = ""
+            // Someone who saw the intro goes straight on to allowing the helper.
+            if started && model.helper == .notRegistered { allow() }
+            if model.helper == .ready { await model.appearanceChanged() }
+        }
+    }
+
     private func allow() {
-        asked = true
         Task { await model.installHelper() }
     }
 
