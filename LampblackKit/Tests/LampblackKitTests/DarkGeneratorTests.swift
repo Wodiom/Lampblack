@@ -85,6 +85,16 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         #expect(dark.needsReview == nil)
     }
 
+    /// Like Minecraft's creeper: a black logo on a coloured plate takes the plate's colour, so the
+    /// app keeps its colour on the dark plate instead of turning white.
+    @Test func blackLogoOnColouredPlateTakesThePlateColour() throws {
+        let green = CGColor(srgbRed: 0.4, green: 0.65, blue: 0.27, alpha: 1)
+        let light = SyntheticIcon.make(plate: green) { SyntheticIcon.disc($0, SyntheticIcon.black) }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let c = pixel(out, 512, 512)
+        #expect(c.g > c.r + 0.15 && c.g > c.b + 0.15 && c.g > 0.5)
+    }
+
     @Test func iconWithoutPlateGoesOnTheSystemPlate() throws {
         let light = SyntheticIcon.make(plate: nil) { SyntheticIcon.disc($0, SyntheticIcon.red, radius: 400) }
         let out = try #require(try generator.generate(light: light).image(pixels: 512))

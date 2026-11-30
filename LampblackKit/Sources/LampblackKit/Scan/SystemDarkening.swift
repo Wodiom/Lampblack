@@ -1,11 +1,14 @@
 import CoreGraphics
 import Foundation
+import simd
 
-/// Whether macOS gives an app's icon its own dark version in the Dark icon style. Since macOS 26 it
-/// makes one for many icons that ship none (Slack, Visual Studio Code, most icons on a white
-/// plate), so the bundle alone doesn't say whether the app still needs one. Icons with a dark
-/// background of their own (Screen Studio, Tor Browser) macOS leaves as they are: they don't sit
-/// on the system's dark plate, so they still need one.
+/// Whether macOS gives an app's icon a usable dark version of its own in the Dark icon style.
+/// Since macOS 26 it makes one for many icons that ship none (Slack, Visual Studio Code, most icons
+/// on a white plate), so the bundle alone doesn't say whether the app still needs one. Icons with a
+/// dark background of their own (Screen Studio, Tor Browser) macOS leaves as they are: they don't
+/// sit on the system's dark plate, so they still need one. A blackish logo macOS darkens along
+/// with its background (Ollama's llama, Minecraft's creeper) all but vanishes into the dark plate,
+/// so that version doesn't count either.
 ///
 /// Asks Icon Services, the framework the Dock and Finder draw icons with, for the app's icon in
 /// Light and in Dark, whatever the icon style is set to right now. It reads the bundle's own icon
@@ -20,6 +23,15 @@ enum SystemDarkening {
     /// their own dark background that macOS only retouches at the rim (Cursor, Tailscale) stay
     /// near 0.01 and still need a dark icon.
     static let changedBy: Float = 0.02
+    /// Share of the logo that must still stand out from the plate in macOS's dark version. Logos
+    /// macOS keeps readable score 0.9 and up (JetBrains Toolbox, whose black edge goes, 0.69);
+    /// Ollama's black llama scores 0.01 and Minecraft's creeper 0.07.
+    static let minVisibleLogo: Float = 0.5
+    /// Logo pixels are the ones this far (RGB distance) from the light icon's plate colour, and a
+    /// logo pixel stands out in Dark when it is this far from the dark plate's colour...
+    static let logoDistance: Float = 0.3
+    /// ...or has at least this contrast ratio against it.
+    static let visibleContrast: Float = 1.6
     /// Icon Services can hand out an empty image while it's still rendering a size.
     static let renderTimeout: TimeInterval = 2
 
@@ -30,7 +42,7 @@ enum SystemDarkening {
             guard let light = render(icon, pixels: pixels, dark: false),
                   let dark = render(icon, pixels: pixels, dark: true)
             else { return nil }
-            if difference(light, dark) >= changedBy { return true }
+            if difference(light, dark) >= changedBy, visibleLogoShare(light: light, dark: dark) >= minVisibleLogo { return true }
         }
         return false
     }
@@ -43,6 +55,41 @@ enum SystemDarkening {
             sum += abs(alphaA - alphaB)
         }
         return sum / Float(a.data.count)
+    }
+
+    /// How much of the logo still stands out from the plate in the dark version.
+    static func visibleLogoShare(light: Bitmap, dark: Bitmap) -> Float {
+        guard let lightPlate = plateColour(light), let darkPlate = plateColour(dark) else { return 1 }
+        let darkPlateLuminance = ContrastFixer.luminance(darkPlate)
+        let size = light.width, step = max(1, size / 128)
+        var logo: Float = 0, visible: Float = 0
+        for y in stride(from: size / 5, to: size * 4 / 5, by: step) {
+            for x in stride(from: size / 5, to: size * 4 / 5, by: step) where light.alpha(x, y) > 0.5 {
+                guard simd_distance(light.rgb(x, y), lightPlate) >= logoDistance else { continue }
+                logo += 1
+                let c = dark.rgb(x, y)
+                if simd_distance(c, darkPlate) >= logoDistance
+                    || ContrastFixer.contrast(ContrastFixer.luminance(c), darkPlateLuminance) >= visibleContrast {
+                    visible += 1
+                }
+            }
+        }
+        return logo > 0 ? visible / logo : 1
+    }
+
+    /// Median colour along a ring just inside the plate's edge, where logos rarely reach.
+    private static func plateColour(_ bitmap: Bitmap) -> SIMD3<Float>? {
+        let size = bitmap.width, near = size * 14 / 100, far = size - 1 - near
+        var r: [Float] = [], g: [Float] = [], b: [Float] = []
+        for t in stride(from: size / 5, to: size * 4 / 5, by: max(1, size / 128)) {
+            for (x, y) in [(t, near), (t, far), (near, t), (far, t)] where bitmap.alpha(x, y) > 0.5 {
+                let c = bitmap.rgb(x, y)
+                r.append(c.x); g.append(c.y); b.append(c.z)
+            }
+        }
+        guard !r.isEmpty else { return nil }
+        func median(_ v: [Float]) -> Float { v.sorted()[v.count / 2] }
+        return SIMD3(median(r), median(g), median(b))
     }
 
     /// The icon at `pixels`, once it has something opaque in it.

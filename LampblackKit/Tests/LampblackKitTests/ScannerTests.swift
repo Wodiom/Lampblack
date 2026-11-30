@@ -138,9 +138,14 @@ enum Catalog {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let darkened = try Self.app("Darkened", icon: Self.plateIcon, in: folder)
         let square = try Self.app("Square", icon: Self.red, in: temp.url)
+        // Black on white, like Ollama: macOS darkens the plate and the logo stays black on it.
+        let blackLogo = try Self.app("Black Logo", icon: SyntheticIcon.make(plate: SyntheticIcon.white) {
+            SyntheticIcon.disc($0, SyntheticIcon.black)
+        }, in: temp.url)
 
         #expect(SystemDarkening.darkensIcon(of: darkened) == true)
         #expect(SystemDarkening.darkensIcon(of: square) == false)
+        #expect(SystemDarkening.darkensIcon(of: blackLogo) == false)
         let results = try Scanner(plate: { DarkGeneratorTests.plate }).scan(folders: [folder])
         #expect(results.map(\.status) == [.alreadyFine])
     }

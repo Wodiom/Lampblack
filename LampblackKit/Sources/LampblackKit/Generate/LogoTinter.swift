@@ -1,12 +1,14 @@
 import CoreGraphics
 import simd
 
-/// Gives a white logo the colours of the coloured background it was drawn on.
+/// Gives a white or black logo the colours of the coloured background it was drawn on.
 ///
-/// On the dark plate a white logo would lose the app's colour entirely, so it takes the
-/// background instead, as macOS does with its own icons (Mail, Messages). The background's
-/// gradient is stretched over the logo, so a two-colour plate shows both colours in the logo.
-/// Grey shading inside the logo becomes the same colour, darker; coloured details keep their colour.
+/// On the dark plate a white logo would lose the app's colour entirely, and a black one would
+/// vanish, so it takes the background instead, as macOS does with its own icons (Mail, Messages).
+/// The background's gradient is stretched over the logo, so a two-colour plate shows both colours
+/// in the logo. Grey shading inside a white logo becomes the same colour, darker; coloured details
+/// keep their colour. (A black logo on a white or grey background turns white in `ContrastFixer`,
+/// which is that background's colour too.)
 enum LogoTinter {
     /// Logo pixels with less chroma (max - min channel) than this are grey or white, and take the
     /// background colour. Chroma rather than HSL saturation, which jumps to 1 for any off-white.
@@ -18,6 +20,8 @@ enum LogoTinter {
     static let washResidual: Float = 0.08
     /// Share of the logo (by coverage) that has to be white before it is tinted.
     static let whiteShareToTint: Float = 0.8
+    /// A grey pixel counts as black up to this lightness.
+    static let blackLightness: Float = 0.3
     /// Backgrounds with less colour than this (white, grey, black) leave the logo white.
     static let minBackgroundSaturation: Float = 0.3
     /// Very dark backgrounds already look like the dark plate; very pale ones have too little colour.
@@ -28,15 +32,31 @@ enum LogoTinter {
     static func tint(_ logo: inout Bitmap, background: GradientModel, plateMask: Bitmap, plateLuminance: Float) {
         guard let plateBox = plateMask.opaqueBounds(), let logoBox = logo.opaqueBounds() else { return }
         let source = plateBox.insetBy(dx: plateBox.width * backgroundInset, dy: plateBox.height * backgroundInset)
-        guard isColoured(background, in: source), let brightest = whiteLevel(logo, background: background) else { return }
+        guard isColoured(background, in: source) else { return }
+        let brightest: Float
+        if let white = whiteLevel(logo, background: background) {
+            brightest = white
+        } else if share(of: logo, background: background, where: isBlack) >= whiteShareToTint {
+            brightest = 0
+        } else {
+            return
+        }
 
         for y in 0..<logo.height {
             for x in 0..<logo.width where logo.alpha(x, y) > 0 {
-                guard let tone = tone(logo.rgb(x, y), on: background.color(x, y)) else { continue }
+                let c = logo.rgb(x, y), behind = background.color(x, y)
+                let shade: Float
+                if brightest > 0 {
+                    guard let tone = tone(c, on: behind) else { continue }
+                    shade = tone.washed ? 1 : min(1, tone.lightness / brightest)
+                } else {
+                    // A black logo takes the colour whole: its black and the rims where it meets the background.
+                    guard isBlack(c, on: behind) else { continue }
+                    shade = 1
+                }
                 let u = (CGFloat(x) - logoBox.minX) / logoBox.width, v = (CGFloat(y) - logoBox.minY) / logoBox.height
                 let sx = source.minX + min(max(u, 0), 1) * source.width, sy = source.minY + min(max(v, 0), 1) * source.height
                 let colour = readable(simd_clamp(background.color(Int(sx), Int(sy)), .zero, .one), plateLuminance: plateLuminance)
-                let shade = tone.washed ? 1 : min(1, tone.lightness / brightest)
                 logo.set(x, y, colour * shade, logo.alpha(x, y))
             }
         }
@@ -57,6 +77,29 @@ enum LogoTinter {
     /// A grey pixel is white from `whiteLightness` up; a washed one always is.
     static func isWhite(_ tone: (lightness: Float, washed: Bool)) -> Bool {
         tone.washed || tone.lightness >= whiteLightness
+    }
+
+    /// Black or dark grey, or black washed with `background` (on the line between them): the
+    /// logo's anti-aliased rim.
+    static func isBlack(_ c: SIMD3<Float>, on background: SIMD3<Float>) -> Bool {
+        if c.max() - c.min() < greyChroma, (c.max() + c.min()) / 2 <= blackLightness { return true }
+        let p = simd_clamp(background, .zero, .one)
+        let t = simd_dot(c, p) / max(simd_dot(p, p), 1e-6)
+        return t >= 0 && t < 0.9 && abs(c - p * t).max() < washResidual
+    }
+
+    /// Share of the logo, by coverage, whose pixels pass `test`.
+    static func share(of logo: Bitmap, background: GradientModel, where test: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Float {
+        var total: Float = 0, passing: Float = 0
+        for y in stride(from: 0, to: logo.height, by: 2) {
+            for x in stride(from: 0, to: logo.width, by: 2) {
+                let a = logo.alpha(x, y)
+                guard a > 0 else { continue }
+                total += a
+                if test(logo.rgb(x, y), background.color(x, y)) { passing += a }
+            }
+        }
+        return total > 0 ? passing / total : 0
     }
 
     /// Mostly one saturated, mid-light colour across the plate.
