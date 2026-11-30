@@ -123,12 +123,15 @@ final class AppModel {
 
     // MARK: Appearance
 
-    /// Whether macOS draws app icons dark. That's the "Icon & widget style" in Appearance settings,
-    /// separate from Light/Dark mode: Default is light (no value stored), Dark is dark when set to
-    /// Always (`RegularDark`) and follows Light/Dark mode when set to Auto (`RegularAutomatic`).
-    /// Clear and Tinted store the same suffixes.
+    /// Whether Lampblack's dark icons belong on screen: macOS draws app icons in the Dark "Icon &
+    /// widget style" from Appearance settings, separate from Light/Dark mode. Default is light (no
+    /// value stored), Dark is dark when set to Always (`RegularDark`) and follows Light/Dark mode
+    /// when set to Auto (`RegularAutomatic`). Clear and Tinted store `Clear…` and `Tinted…` with the
+    /// same suffixes; there macOS turns every app's own icon to glass or tints it, but draws a custom
+    /// icon exactly as it is, so Lampblack's icons come off and macOS draws its own.
     static var iconsAreDark: Bool {
         let theme = UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme") ?? ""
+        guard theme.hasPrefix("Regular") else { return false }
         if theme.hasSuffix("Dark") { return true }
         if theme.hasSuffix("Automatic") { return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
         return false

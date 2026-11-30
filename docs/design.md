@@ -32,7 +32,7 @@ Targets macOS 26 and 27. Distributed outside the App Store (Developer ID, notari
 7. The Dock shows custom icons (a red test icon on a decoy appeared after a Dock restart), but only their light half: it ignores the `0xFDD92FA8` dark set, even after `lsregister -f`, clearing `com.apple.dock.iconcache` and restarting the Dock. The same icns shipped inside a bundle as `CFBundleIconFile` does switch to dark in the Dock. A custom icon whose light slot holds the dark image shows dark in the Dock only after a Dock restart; it doesn't update live (tested 2026-11-29). Replacicon has no light/dark icons: it sets one image, clears the Dock cache, calls `LSRegisterURL` and relaunches the Dock when a changed app is in the Dock.
 8. Whether icons are dark is the "Icon & widget style" in Appearance settings (macOS 26+), separate from Light/Dark mode. It's stored as the global default `AppleIconAppearanceTheme`: absent for Default (light icons), `RegularDark` for Dark set to Always, `RegularAutomatic` for Dark set to Auto (follows Light/Dark mode). Clear and Tinted presumably use the same `Dark`/`Automatic` suffixes [not checked]. `AppleInterfaceThemeChangedNotification` and `NSApp.effectiveAppearance` don't fire for an icon style change. Key-value observing the default works in a bare test app, but inside Lampblack CoreFoundation never generated the notification (no `generateKVONotificationsForIdentifier` call), even though reads returned the new value, so Lampblack checks the value every 2 seconds.
 
-Not yet verified: Tinted/Clear icon styles.
+9. Clear and Tinted store `ClearDark` and `TintedDark` when set to Always (checked 2026-11-30 on macOS 27.3). In both, macOS turns every app's own icon, legacy icons included, to glass or tints it, but draws a custom icon exactly as it is. So Lampblack shows its icons only in the `Regular…` family; in Clear and Tinted they come off and macOS draws its own.
 
 ## Architecture
 
@@ -116,7 +116,7 @@ flowchart LR
 
 ## Out of scope for version 1
 
-- Tinted and Clear icon styles (the system handles custom icons as it does).
+- Glass or tinted versions of Lampblack's icons for the Clear and Tinted styles (macOS already restyles every app's own icon there).
 - A per-app editor.
 - AI-generated icons.
 - App Store distribution.
