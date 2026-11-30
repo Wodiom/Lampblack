@@ -123,6 +123,11 @@ public final class IconService: @unchecked Sendable {
         }
     }
 
+    /// Runs `body` once no change is under way, holding off new ones until it returns.
+    public func whenIdle<T>(_ body: () throws -> T) rethrows -> T {
+        try lock.withLock(body)
+    }
+
     /// Puts Lampblack icons back on apps that lost them, which is what an app update does. When the
     /// update brought a new light icon, the old dark icon is left off and the record waits for a new
     /// one. Returns the paths it re-applied. In Light mode apps show their own icons, so there is

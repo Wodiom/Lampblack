@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.mainMenu()
         Task { await model.license.refresh() }
+        Updater.shared.start()
         Notifications.setUp()
         if model.autoApply { Background.shared.startWatching() }
         if model.helper == .ready { Background.shared.startAtLogin() }
@@ -78,10 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
+    @objc func checkForUpdates(_ sender: Any?) {
+        Updater.shared.checkForUpdates()
+    }
+
     private static func mainMenu() -> NSMenu {
         let main = NSMenu()
         let app = NSMenu()
         app.addItem(withTitle: "About Lampblack", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
         app.addItem(.separator())

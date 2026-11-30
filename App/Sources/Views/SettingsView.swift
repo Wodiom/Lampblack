@@ -3,6 +3,9 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmRevert = false
+    @State private var checksForUpdates = Updater.shared.automaticallyChecksForUpdates
+
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
     var body: some View {
         @Bindable var model = model
@@ -14,6 +17,15 @@ struct SettingsView: View {
                 LabeledContent("Revert all icons") {
                     Button("Revert All…", role: .destructive) { confirmRevert = true }
                         .disabled(model.items(.applied).isEmpty || model.working)
+                }
+            }
+            Section {
+                Toggle("Check for updates automatically", isOn: $checksForUpdates)
+                    .onChange(of: checksForUpdates) { _, enabled in
+                        Updater.shared.automaticallyChecksForUpdates = enabled
+                    }
+                LabeledContent("Version \(Self.version)") {
+                    Button("Check Now") { Updater.shared.checkForUpdates() }
                 }
             }
             if let stored = model.license.stored {

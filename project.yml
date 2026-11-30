@@ -20,6 +20,9 @@ settings:
 packages:
   LampblackKit:
     path: LampblackKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.9.5"
 targets:
   Lampblack:
     type: application
@@ -40,6 +43,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: LampblackKit
+      - package: Sparkle
       # The helper ships inside the app so SMAppService can register it.
       - target: lampblack-helper
         embed: true
@@ -56,6 +60,12 @@ targets:
         LSMinimumSystemVersion: "26.0"
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "Copyright © 2026 Yehonatan Cohen. PolyForm Shield License 1.0.0."
+        # appcast.xml is attached to every GitHub release, so /releases/latest/download always
+        # resolves to the current feed. The repo goes public with the first release.
+        SUFeedURL: "https://github.com/Wodiom/Lampblack/releases/latest/download/appcast.xml"
+        SUPublicEDKey: "apcUCBF2JH7SFuH8ohkVJGa+zu9Yzu21IAYbvwI1vbM="
+        # Install in the background once the user allows checks.
+        SUAutomaticallyUpdate: true
     entitlements:
       path: App/Lampblack.entitlements
       properties:

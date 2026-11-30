@@ -16,8 +16,13 @@ final class Background {
     private var iconCheck: Timer?
     private var lastIconsDark: Bool?
 
-    /// Started with `--background` by the login agent.
-    static var launchedInBackground: Bool { CommandLine.arguments.contains(argument) }
+    /// Started with `--background` by the login agent, or relaunched by an update that installed
+    /// while Lampblack had no window. Read once: the update's flag is cleared on first use.
+    static let launchedInBackground: Bool = {
+        let afterUpdate = UserDefaults.standard.bool(forKey: Updater.relaunchInBackgroundKey)
+        UserDefaults.standard.removeObject(forKey: Updater.relaunchInBackgroundKey)
+        return afterUpdate || CommandLine.arguments.contains(argument)
+    }()
 
     func startAtLogin() {
         if agent.status != .enabled { try? agent.register() }

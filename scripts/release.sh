@@ -1,14 +1,17 @@
 #!/bin/bash
 # Builds a distributable Lampblack: universal, signed with Developer ID, notarized and
-# stapled, as Lampblack.dmg for downloading.
+# stapled, as Lampblack.dmg for downloading, plus the Sparkle update channel (a zip of the
+# app and a signed appcast.xml) for the copies already installed.
 #
 # Needs, once per Mac:
 #   - a "Developer ID Application" certificate in the login keychain;
 #   - notarization credentials saved with
 #     `xcrun notarytool store-credentials <profile> --apple-id … --team-id V8K8L3ZSD5`
-#     (the profile name goes in NOTARY_PROFILE; the team's existing one is the default).
+#     (the profile name goes in NOTARY_PROFILE; the team's existing one is the default);
+#   - Sparkle's EdDSA private key in the login keychain (Sparkle's `generate_keys`); its
+#     public half is SUPublicEDKey in project.yml. Lector and Viaduct use the same key.
 #
-# Usage: scripts/release.sh                 build, sign, notarize, staple
+# Usage: scripts/release.sh                 build, sign, notarize, staple, appcast
 #        scripts/release.sh --no-notarize   stop after the signed DMG
 set -euo pipefail
 
@@ -23,6 +26,7 @@ HELPER="$APP/Contents/MacOS/lampblack-helper"
 ENTITLEMENTS="$ROOT/App/Lampblack.entitlements"
 NOTARY_PROFILE="${NOTARY_PROFILE:-viaduct-notary}"
 OUT="$ROOT/Lampblack.dmg"
+DIST="$ROOT/dist"
 NOTARIZE=1
 [ "${1:-}" = "--no-notarize" ] && NOTARIZE=0
 
@@ -57,12 +61,21 @@ for binary in "$APP/Contents/MacOS/Lampblack" "$HELPER"; do
   esac
 done
 
-# Inside out: the helper, then the app. A secure timestamp and the hardened runtime are
-# what notarization requires. The helper's identifier is what the app and the helper
-# check each other against (HelperIdentity), so it's set explicitly.
+# Inside out: Sparkle's helpers and framework, the helper, then the app. A secure timestamp
+# and the hardened runtime are what notarization requires, and any nested executable left
+# unsigned fails it for the whole app. The helper's identifier is what the app and the
+# helper check each other against (HelperIdentity), so it's set explicitly.
 echo "==> Signing"
 xattr -cr "$APP"
 sign() { codesign --force --sign "$SIGN_ID" --timestamp --options runtime "$@"; }
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+for item in "$SPARKLE/Versions/B/XPCServices/"*.xpc "$SPARKLE/Versions/B/Updater.app" \
+            "$SPARKLE/Versions/B/Autoupdate"; do
+  [ -e "$item" ] && sign "$item"
+done
+for framework in "$APP/Contents/Frameworks/"*.framework; do
+  sign "$framework"
+done
 sign --identifier com.wodiom.lampblack.helper "$HELPER"
 sign --entitlements "$ENTITLEMENTS" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
@@ -95,8 +108,22 @@ echo "==> Notarizing (waits for Apple, usually a few minutes)"
 xcrun notarytool submit "$OUT" --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple "$OUT"
 xcrun stapler validate "$OUT"
+# Sparkle installs the app from the zip, with no DMG around it, so the app needs its own
+# ticket to open on a Mac that's offline. The DMG's notarization covers it.
+xcrun stapler staple "$APP"
+
+echo "==> Packaging the update"
+rm -rf "$DIST" && mkdir -p "$DIST"
+ZIP="$DIST/Lampblack-$VERSION.zip"
+ditto -c -k --keepParent "$APP" "$ZIP"
 rm -rf "$WORK"
 
-echo "==> Done: $OUT"
-echo "Publish with tag v$VERSION:"
-echo "  gh release create v$VERSION \"$OUT\" --title \"Lampblack $VERSION\" --notes-file notes.md"
+GEN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"
+[ -x "$GEN" ] || { echo "FAILED: generate_appcast not found at $GEN"; exit 1; }
+# Only this release's zip is in dist, so the feed has one item: all Sparkle needs.
+"$GEN" "$DIST" -o "$DIST/appcast.xml" \
+  --download-url-prefix "https://github.com/Wodiom/Lampblack/releases/download/v$VERSION/"
+
+echo "==> Done: $OUT, $ZIP, $DIST/appcast.xml"
+echo "Publish with tag v$VERSION, or the appcast's download URL breaks:"
+echo "  gh release create v$VERSION \"$OUT\" \"$ZIP\" \"$DIST/appcast.xml\" --title \"Lampblack $VERSION\" --notes-file notes.md"
