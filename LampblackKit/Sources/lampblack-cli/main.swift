@@ -9,6 +9,7 @@ usage:
   lampblack-cli generate <App.app> <out.icns>  write the icns Lampblack would apply (light + generated dark)
   lampblack-cli info <icon.icns>              list entries, including the dark set
   lampblack-cli sheet <out.png> <App.app>...  draw light / macOS dark / Lampblack dark per app; writes nothing to apps
+  lampblack-cli layers <out-folder> <App.app>...  write each app's light icon, lifted logo, dark icon and macOS's dark, plus the plate
   lampblack-cli scan [folder...]              group installed apps by what their icon needs; writes nothing
   lampblack-cli decoys [folder]               write fake apps covering each scan case (default ~/Applications/Lampblack Decoys)
   lampblack-cli update-decoy <App.app> [--new-icon]  replace a decoy like an app update does
@@ -38,6 +39,8 @@ do {
     case ("sheet", 3...):
         try Sheet.make(apps: args.dropFirst(2).map { URL(fileURLWithPath: $0) }, output: URL(fileURLWithPath: args[1]))
         print("wrote \(args[1])")
+    case ("layers", 3...):
+        try Layers.write(apps: args.dropFirst(2).map { URL(fileURLWithPath: $0) }, to: URL(fileURLWithPath: args[1]))
     case ("scan", _):
         let folders = args.count > 1 ? args.dropFirst().map { URL(fileURLWithPath: $0) } : Scanner.defaultFolders
         let results = try Scanner(plate: { try PlateCapture.capture() }).scan(folders: folders)
