@@ -4,7 +4,7 @@ import Foundation
 /// icon. Kept on disk, so a scan redoes that only for apps whose icon file changed.
 public struct ScanCache: Sendable {
     /// Bump when the generator or the classification changes, so older results aren't reused.
-    static let version = 3
+    static let version = 4
 
     let file: URL
 

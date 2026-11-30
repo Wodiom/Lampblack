@@ -129,22 +129,22 @@ enum Catalog {
         #expect(try !NativeDarkDetector.hasDarkIcon(try Self.app("Plain", icon: Self.plateIcon, in: temp.url)))
     }
 
-    /// macOS 26 and later give icons like Slack's and Visual Studio Code's a dark plate of their own,
-    /// and an icon that is dark already needs nothing, so neither may be listed as needing a dark
-    /// icon. A full-bleed red square macOS leaves light.
-    @Test func appsMacOSAlreadyShowsDarkAreAlreadyFine() throws {
+    /// macOS 26 and later give icons like Slack's and Visual Studio Code's a dark version of their
+    /// own, so they may not be listed as needing one. Icons it leaves as they are still need one,
+    /// a dark background of their own included: it isn't the system's dark plate.
+    @Test func appsMacOSDarkensItselfAreAlreadyFine() throws {
         let temp = try TempFolder()
         let folder = temp.url.appendingPathComponent("Applications")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let darkened = try Self.app("Darkened", icon: Self.plateIcon, in: folder)
-        let dark = try Self.app("Dark", icon: SyntheticIcon.make(plate: SyntheticIcon.black) { SyntheticIcon.disc($0, SyntheticIcon.white) }, in: folder)
+        let ownDark = try Self.app("Own Dark", icon: SyntheticIcon.make(plate: SyntheticIcon.black) { SyntheticIcon.disc($0, SyntheticIcon.white) }, in: temp.url)
         let square = try Self.app("Square", icon: Self.red, in: temp.url)
 
-        #expect(SystemDarkening.showsDarkIcon(of: darkened) == true)
-        #expect(SystemDarkening.showsDarkIcon(of: dark) == true)
-        #expect(SystemDarkening.showsDarkIcon(of: square) == false)
+        #expect(SystemDarkening.darkensIcon(of: darkened) == true)
+        #expect(SystemDarkening.darkensIcon(of: ownDark) == false)
+        #expect(SystemDarkening.darkensIcon(of: square) == false)
         let results = try Scanner(plate: { DarkGeneratorTests.plate }).scan(folders: [folder])
-        #expect(results.map(\.status) == [.alreadyFine, .alreadyFine])
+        #expect(results.map(\.status) == [.alreadyFine])
     }
 
     /// macOS shows the catalog icon when an app ships both, even if its icns is something else.
@@ -174,7 +174,7 @@ enum Catalog {
         let system = try Self.app("System", icon: Self.plateIcon, in: folder)
         try Catalog.setBundleIdentifier("com.apple.lampblack-test", of: system)
 
-        let results = try Scanner(plate: { DarkGeneratorTests.plate }, systemShowsDark: { $0.lastPathComponent == "Darkened.app" })
+        let results = try Scanner(plate: { DarkGeneratorTests.plate }, systemDarkens: { $0.lastPathComponent == "Darkened.app" })
             .scan(folders: [folder])
         let status = Dictionary(uniqueKeysWithValues: results.map { ($0.url.deletingPathExtension().lastPathComponent, $0.status) })
         #expect(status == [
@@ -198,7 +198,7 @@ enum Catalog {
         let scanner = Scanner(cache: cache, plate: {
             plateAsked.add()
             return DarkGeneratorTests.plate
-        }, systemShowsDark: { darkened.contains($0.lastPathComponent) })
+        }, systemDarkens: { darkened.contains($0.lastPathComponent) })
         func status() throws -> [String: AppStatus] {
             Dictionary(uniqueKeysWithValues: try scanner.scan(folders: [folder]).map { ($0.url.deletingPathExtension().lastPathComponent, $0.status) })
         }

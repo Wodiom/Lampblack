@@ -41,19 +41,19 @@ public struct Scanner: Sendable {
 
     let cache: ScanCache?
     let plate: @Sendable () throws -> Plate
-    /// `SystemDarkening.showsDarkIcon`; tests swap it for icons whose look they decide.
-    let systemShowsDark: @Sendable (URL) -> Bool?
+    /// `SystemDarkening.darkensIcon`; tests swap it for icons whose look they decide.
+    let systemDarkens: @Sendable (URL) -> Bool?
 
     /// `plate` is asked for only when some app needs a dark icon generated, which the cache
     /// avoids for apps whose icon file hasn't changed since the last scan.
     public init(cache: ScanCache? = nil, plate: @escaping @Sendable () throws -> Plate) {
-        self.init(cache: cache, plate: plate, systemShowsDark: SystemDarkening.showsDarkIcon(of:))
+        self.init(cache: cache, plate: plate, systemDarkens: SystemDarkening.darkensIcon(of:))
     }
 
-    init(cache: ScanCache? = nil, plate: @escaping @Sendable () throws -> Plate, systemShowsDark: @escaping @Sendable (URL) -> Bool?) {
+    init(cache: ScanCache? = nil, plate: @escaping @Sendable () throws -> Plate, systemDarkens: @escaping @Sendable (URL) -> Bool?) {
         self.cache = cache
         self.plate = plate
-        self.systemShowsDark = systemShowsDark
+        self.systemDarkens = systemDarkens
     }
 
     public static var defaultFolders: [URL] {
@@ -107,7 +107,7 @@ public struct Scanner: Sendable {
         if let stamp, let old, old.stamp == stamp, let cached = Self.app(app, from: old) { return .done(cached, old) }
         do {
             if try NativeDarkDetector.hasDarkIcon(app) { return finished(app, .nativeDark, stamp: stamp) }
-            switch systemShowsDark(app) {
+            switch systemDarkens(app) {
             case true?: return finished(app, .alreadyFine, stamp: stamp)
             case false?: return .generate(stamp)
             // Listing it as needing a dark icon could be wrong, so it isn't listed. Not cached:
