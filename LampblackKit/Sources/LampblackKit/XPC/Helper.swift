@@ -3,9 +3,9 @@ import Foundation
 /// Names and code-signing rules the app and the privileged helper use to find and trust each other.
 public enum HelperIdentity {
     public static let teamID = "V8K8L3ZSD5"
-    public static let appBundleID = "com.magicelklabs.lampblack"
+    public static let appBundleID = "com.wodiom.lampblack"
     /// The helper's launchd label, Mach service name and signing identifier.
-    public static let helperID = "com.magicelklabs.lampblack.helper"
+    public static let helperID = "com.wodiom.lampblack.helper"
     /// The launchd plist in the app's `Contents/Library/LaunchDaemons`.
     public static let plistName = "\(helperID).plist"
 

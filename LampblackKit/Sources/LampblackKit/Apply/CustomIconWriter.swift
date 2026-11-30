@@ -70,7 +70,7 @@ public enum CustomIconWriter {
     static func iconFile(_ bundle: URL) -> URL { bundle.appendingPathComponent(iconFileName) }
 
     /// Set on the `Icon\r` file of icons Lampblack wrote, so a scan can tell them from the user's own.
-    static let lampblackMarkerAttr = "com.magicelklabs.lampblack"
+    static let lampblackMarkerAttr = "com.wodiom.lampblack"
 
     public static func isLampblackIcon(_ bundle: URL) -> Bool {
         hasCustomIcon(bundle) && (try? getXattr(iconFile(bundle).path, lampblackMarkerAttr)) != nil

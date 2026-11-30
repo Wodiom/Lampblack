@@ -5,7 +5,7 @@ import Foundation
 /// thousands of files) arrive as one call after `latency` seconds of quiet.
 public final class FolderWatcher: @unchecked Sendable {
     private var stream: FSEventStreamRef?
-    private let queue = DispatchQueue(label: "com.magicelklabs.lampblack.watcher")
+    private let queue = DispatchQueue(label: "com.wodiom.lampblack.watcher")
     private let onChange: @Sendable () -> Void
 
     public init(paths: [String], latency: TimeInterval = 2, onChange: @escaping @Sendable () -> Void) {

@@ -132,7 +132,7 @@ final class AppModel {
         return false
     }
 
-    private static let log = Logger(subsystem: "com.magicelklabs.lampblack", category: "appearance")
+    private static let log = Logger(subsystem: "com.wodiom.lampblack", category: "appearance")
 
     /// The Dock only draws the first image of a custom icon, so while macOS shows dark icons apps
     /// carry their dark icon alone, and otherwise Lampblack's icons come off. The Dock rereads icons

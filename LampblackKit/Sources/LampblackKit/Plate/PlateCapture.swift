@@ -165,7 +165,7 @@ public enum PlateCapture {
             let clear = try transparentImage()
             try IcnsBuilder.build(light: clear, dark: clear).write(to: contents.appendingPathComponent("Resources/AppIcon.icns"))
             let plist: [String: Any] = [
-                "CFBundleIdentifier": "com.magicelklabs.lampblack.platehost.\(UUID().uuidString)",
+                "CFBundleIdentifier": "com.wodiom.lampblack.platehost.\(UUID().uuidString)",
                 "CFBundleExecutable": "PlateHost",
                 "CFBundleIconFile": "AppIcon",
                 "CFBundlePackageType": "APPL",

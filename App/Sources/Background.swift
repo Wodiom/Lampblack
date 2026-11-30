@@ -11,7 +11,7 @@ final class Background {
     static let shared = Background()
     static let argument = "--background"
 
-    private let agent = SMAppService.agent(plistName: "com.magicelklabs.lampblack.agent.plist")
+    private let agent = SMAppService.agent(plistName: "com.wodiom.lampblack.agent.plist")
     private var watcher: FolderWatcher?
     private var iconCheck: Timer?
     private var lastIconsDark: Bool?

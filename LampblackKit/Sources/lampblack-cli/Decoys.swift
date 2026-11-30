@@ -37,7 +37,7 @@ enum Decoys {
                 try writeBundle(app, icns: icns(paperIcon(logo: .systemRed)))
                 try CustomIconWriter.apply(icns: icns(shapeIcon(color: .systemOrange)), to: app)
                 // The writer marks icons as Lampblack's; this one stands in for the user's own.
-                _ = removexattr(app.appendingPathComponent("Icon\r").path, "com.magicelklabs.lampblack", 0)
+                _ = removexattr(app.appendingPathComponent("Icon\r").path, "com.wodiom.lampblack", 0)
             },
             Decoy(name: "Decoy Broken", expected: "Couldn't read") { app in
                 try writeBundle(app, icns: Data("not an icon".utf8))
@@ -91,7 +91,7 @@ enum Decoys {
         init(_ description: String) { self.description = description }
     }
 
-    static let bundlePrefix = "com.magicelklabs.lampblack.decoy."
+    static let bundlePrefix = "com.wodiom.lampblack.decoy."
 
     // MARK: Bundles
 

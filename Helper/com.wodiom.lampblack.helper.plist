@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.magicelklabs.lampblack.helper</string>
+	<string>com.wodiom.lampblack.helper</string>
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/lampblack-helper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>com.magicelklabs.lampblack.helper</key>
+		<key>com.wodiom.lampblack.helper</key>
 		<true/>
 	</dict>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>com.magicelklabs.lampblack</string>
+		<string>com.wodiom.lampblack</string>
 	</array>
 	<!-- Always running: it watches the Applications folders to put icons back after app updates. -->
 	<key>RunAtLoad</key>

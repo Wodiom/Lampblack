@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.magicelklabs.lampblack.agent</string>
+	<string>com.wodiom.lampblack.agent</string>
 	<!-- Lampblack runs at login without a window: it switches icons between Light and Dark and, in auto mode, gives new apps dark icons. -->
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/Lampblack</string>
@@ -14,7 +14,7 @@
 	</array>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>com.magicelklabs.lampblack</string>
+		<string>com.wodiom.lampblack</string>
 	</array>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>

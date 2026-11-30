@@ -6,7 +6,7 @@ Builds the design in `docs/design.md`. Each phase ends in something that can be 
 
 - XcodeGen `project.yml` at the root; the Xcode project is generated, not committed by hand.
 - Shared code in a local Swift package `LampblackKit/` (like `LectorKit/`), tested with `swift test`.
-- Bundle ID prefix `com.magicelklabs`, team `V8K8L3ZSD5`, Swift 6, deployment target macOS 26.0.
+- Bundle ID prefix `com.wodiom`, team `V8K8L3ZSD5`, Swift 6, deployment target macOS 26.0.
 - Sparkle 2.9.5+, appcast attached to every GitHub release.
 - Unsandboxed, Developer ID, notarized. License PolyForm Shield 1.0.0.
 - Tests never touch real apps: every write test runs on app copies in a temp folder.
