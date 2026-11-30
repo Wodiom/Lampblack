@@ -32,7 +32,8 @@ func fileNumber(_ path: String) -> ino_t? {
 }
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
 let launchedFile = fileNumber(executable)
-let updateCheck = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+// Top-level code is main-actor isolated, so the handler has to run on the main queue.
+let updateCheck = DispatchSource.makeTimerSource(queue: .main)
 updateCheck.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(10))
 updateCheck.setEventHandler {
     // Missing for a moment while the app is swapped; the next check catches the new file.
