@@ -1,0 +1,15 @@
+{
+  "name": "lampblack-report-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turns bad-icon reports from Lampblack into GitHub issues",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  }
+}

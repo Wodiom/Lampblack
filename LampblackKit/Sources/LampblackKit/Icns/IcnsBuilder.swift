@@ -60,7 +60,7 @@ public enum IcnsBuilder {
         return out
     }
 
-    static func scaled(_ image: CGImage, to pixels: Int) throws -> CGImage {
+    public static func scaled(_ image: CGImage, to pixels: Int) throws -> CGImage {
         if image.width == pixels, image.height == pixels { return image }
         guard let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -72,7 +72,7 @@ public enum IcnsBuilder {
         return out
     }
 
-    static func pngData(_ image: CGImage) throws -> Data {
+    public static func pngData(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw IcnsError.encodeFailed }
         CGImageDestinationAddImage(dest, image, nil)

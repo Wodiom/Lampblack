@@ -16,6 +16,8 @@ struct AppItem: Identifiable {
     var review: String?
     /// The light half of the icns, when it isn't the app's own icon (a custom icon the user included).
     var light: CGImage?
+    /// Reported as a bad icon and left out until its icon changes: never checked or applied automatically.
+    var leftOut = false
 
     var id: String { url.path }
 
@@ -58,6 +60,9 @@ final class AppModel {
     private(set) var errors: [String: String] = [:]
     /// Set when the helper couldn't be reached at all.
     var alert: String?
+    let leftOutApps = LeftOutApps()
+    /// The app whose Report Bad Icon sheet is open, and the group it was opened from.
+    var reporting: (item: AppItem, group: AppGroup)?
     let license = LicenseManager(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(HelperIdentity.appBundleID))
 
@@ -205,10 +210,12 @@ final class AppModel {
     /// `applied` are the apps the helper looks after. In Light mode they show their own icon, so the
     /// scan alone would list them as needing one.
     private func sort(_ results: [ScannedApp], applied: Set<String>) {
+        let leftOut = leftOutApps.prune(keeping: results.map(\.url))
         var groups: [AppGroup: [AppItem]] = [:]
         for app in results {
-            let item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
+            var item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
                                current: Self.shownIcon(app.url), preview: AppItem.preview(app.preview), review: app.needsReview)
+            item.leftOut = leftOut.contains(item.id)
             let group: AppGroup? = if applied.contains(app.url.path) { .applied } else {
                 switch app.status {
                 case .needsDark: .ready
@@ -220,10 +227,14 @@ final class AppModel {
             }
             if let group { groups[group, default: []].append(item) }
         }
-        // Keep choices across rescans; new apps start checked unless their icon needs a look.
+        // Keep choices across rescans; new apps start checked unless their icon needs a look or was reported.
         let seen = Set(self.groups[.ready]?.map(\.id) ?? [])
-        for item in groups[.ready] ?? [] where !seen.contains(item.id) && item.review == nil {
-            selected.insert(item.id)
+        for item in groups[.ready] ?? [] {
+            if item.leftOut {
+                selected.remove(item.id)
+            } else if !seen.contains(item.id) && item.review == nil {
+                selected.insert(item.id)
+            }
         }
         self.groups = groups
     }
@@ -251,7 +262,7 @@ final class AppModel {
     private func refreshUpdatedApps(_ records: [HelperRecord]) async {
         let updated = Set(records.filter { $0.state == .needsNewIcon }.map(\.path))
         // Apps that just failed are left for the user, or this would retry them on every rescan.
-        let due = items(.ready).filter { updated.contains($0.id) && $0.review == nil && errors[$0.id] == nil }
+        let due = items(.ready).filter { updated.contains($0.id) && $0.review == nil && !$0.leftOut && errors[$0.id] == nil }
         guard !due.isEmpty else { return }
         await apply(due)
     }
@@ -355,6 +366,46 @@ final class AppModel {
         }
     }
 
+    /// Checking a left-out app brings it back.
+    func setSelected(_ item: AppItem, _ on: Bool) {
+        guard on else { selected.remove(item.id); return }
+        if item.leftOut {
+            leftOutApps.bringBack(item.url)
+            if let i = groups[.ready]?.firstIndex(where: { $0.id == item.id }) { groups[.ready]?[i].leftOut = false }
+        }
+        selected.insert(item.id)
+    }
+
+    /// After a report: an applied app is reverted, and the app stays unchecked until its icon changes.
+    func leaveOut(_ item: AppItem, from group: AppGroup) async {
+        leftOutApps.leaveOut(item.url)
+        if group == .applied {
+            await revert([item])
+        } else if let i = groups[.ready]?.firstIndex(where: { $0.id == item.id }) {
+            groups[.ready]?[i].leftOut = true
+            selected.remove(item.id)
+        }
+    }
+
+    /// The three icons a report shows: the light icon, Lampblack's dark icon (for apps it would give
+    /// one) and the one macOS draws in Dark.
+    func reportIcons(for item: AppItem, in group: AppGroup) async -> BadIconReport.Icons {
+        let url = item.url
+        let given = item.light
+        let folder = Self.cacheFolder
+        let makesOne = group == .ready || group == .applied
+        return await Task.detached(priority: .userInitiated) { () -> BadIconReport.Icons in
+            let light = given ?? (try? AppIconSource.originalLightIcon(of: url))
+            var lampblack: CGImage?
+            if makesOne, let light, let plate = try? PlateCapture.cached(in: folder) {
+                lampblack = (try? DarkGenerator(plate: plate).generate(light: light))?.image(pixels: BadIconReport.pixels)
+            }
+            return BadIconReport.Icons(light: light.flatMap { try? IcnsBuilder.scaled($0, to: BadIconReport.pixels) },
+                                       lampblack: lampblack,
+                                       macos: SystemDarkening.darkIcon(of: url, pixels: BadIconReport.pixels))
+        }.value
+    }
+
     /// Records a failure on the app; returns false when the batch should stop: the helper is
     /// unreachable, or Full Disk Access was turned off (the window goes back to asking for it).
     private func note(_ error: Error, for item: AppItem) -> Bool {
@@ -387,7 +438,7 @@ final class AppModel {
         let seen = Set(UserDefaults.standard.stringArray(forKey: Keys.seenApps) ?? [])
         await scan()
         guard autoApply, !seen.isEmpty else { return }
-        for item in await apply(items(.ready).filter { !seen.contains($0.id) && $0.review == nil }) {
+        for item in await apply(items(.ready).filter { !seen.contains($0.id) && $0.review == nil && !$0.leftOut }) {
             Notifications.applied(item)
         }
     }

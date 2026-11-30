@@ -37,6 +37,9 @@ struct MainView: View {
             AppGrid(group: group ?? .ready)
         }
         .navigationTitle(group?.title ?? "")
+        .sheet(isPresented: Binding(get: { model.reporting != nil }, set: { if !$0 { model.reporting = nil } })) {
+            if let reporting = model.reporting { ReportSheet(item: reporting.item, group: reporting.group) }
+        }
     }
 }
 
@@ -114,6 +117,8 @@ struct Tile: View {
                 Button("Revert") { Task { await model.revert([item]) } }
             case .custom:
                 Button("Include") { Task { await model.include(item) } }
+            case .ready where item.leftOut:
+                Text("Reported").font(.caption).foregroundStyle(.secondary)
             case .ready, .alreadyDark:
                 EmptyView()
             }
@@ -122,11 +127,16 @@ struct Tile: View {
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity)
         .background(.fill.quaternary, in: .rect(cornerRadius: 12))
+        .contextMenu {
+            if group != .custom {
+                Button("Report Bad Icon…") { model.reporting = (item, group) }
+            }
+        }
         .overlay(alignment: .topLeading) {
             if group == .ready {
                 Toggle(item.name, isOn: Binding(
                     get: { model.selected.contains(item.id) },
-                    set: { on in if on { model.selected.insert(item.id) } else { model.selected.remove(item.id) } }))
+                    set: { model.setSelected(item, $0) }))
                     .toggleStyle(.checkbox)
                     .labelsHidden()
                     .padding(10)

@@ -13,7 +13,7 @@ import simd
 /// Asks Icon Services, the framework the Dock and Finder draw icons with, for the app's icon in
 /// Light and in Dark, whatever the icon style is set to right now. It reads the bundle's own icon
 /// and ignores a custom icon on the app.
-enum SystemDarkening {
+public enum SystemDarkening {
     /// Dock and Finder sizes. macOS doesn't treat every size alike (Visual Studio Code keeps its
     /// light icon at 1024 px and gets a dark one at these), so a dark version at any of them counts.
     static let pixels = [128, 256, 512]
@@ -45,6 +45,12 @@ enum SystemDarkening {
             if difference(light, dark) >= changedBy, visibleLogoShare(light: light, dark: dark) >= minVisibleLogo { return true }
         }
         return false
+    }
+
+    /// The icon as macOS draws it in Dark at `pixels`, for showing next to Lampblack's.
+    public static func darkIcon(of app: URL, pixels: Int = 256) -> CGImage? {
+        guard let icon = IconServices.bundleIcon(app) else { return nil }
+        return try? render(icon, pixels: pixels, dark: true)?.cgImage()
     }
 
     private static func difference(_ a: Bitmap, _ b: Bitmap) -> Float {
