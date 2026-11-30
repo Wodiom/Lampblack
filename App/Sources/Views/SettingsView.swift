@@ -20,7 +20,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("License", value: stored.email ?? "••••••••" + stored.key.suffix(8))
                     LabeledContent("Move to another Mac") {
-                        Button("Remove License") { model.license.remove() }
+                        Button("Remove License") { Task { await model.license.remove() } }
                     }
                 }
             }
