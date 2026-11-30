@@ -88,13 +88,7 @@ WANT="$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' "$ROOT/project.yml" | he
 [ "$VERSION" = "$WANT" ] || { echo "FAILED: built $VERSION, but project.yml says $WANT"; exit 1; }
 
 echo "==> Building Lampblack.dmg ($VERSION)"
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/Lampblack.app"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$OUT"
-hdiutil create -srcfolder "$STAGE" -volname Lampblack -fs HFS+ -format UDZO \
-  -imagekey zlib-level=9 -ov "$OUT" >/dev/null
+"$ROOT/scripts/make-dmg.sh" "$APP" "$OUT"
 # A signed DMG lets Gatekeeper check the disk image itself, not only the app inside.
 codesign --sign "$SIGN_ID" --timestamp "$OUT"
 
