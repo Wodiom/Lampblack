@@ -1,12 +1,12 @@
 import AppKit
 import LampblackKit
 
-/// A bad-icon report as the Wodiom report relay at report.wodiom.com takes it (source: `relay/` in this repo;
-/// change the payload in both places together). No license key, Mac name or file path goes in it.
+/// A bad-icon report as the Wodiom report relay at report.wodiom.com takes it (source: the
+/// Wodiom/report-relay repo; change the payload in both places together). No license key, Mac name or file path goes in it.
 struct BadIconReport {
     static let endpoint: URL = {
         #if DEBUG
-        // Points a Debug build at `npx wrangler dev` in relay/.
+        // Points a Debug build at `npx wrangler dev` in the report-relay repo.
         if let local = ProcessInfo.processInfo.environment["LAMPBLACK_REPORT_URL"].flatMap(URL.init(string:)) { return local }
         #endif
         return URL(string: "https://report.wodiom.com/")!
