@@ -6,9 +6,10 @@ import { reportBody, validate } from "../src/report.js";
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
 
 const good = () => ({
+  product: "lampblack",
+  productVersion: "0.1.0",
   kind: "logo",
   app: { name: "Canva", bundleID: "com.canva.CanvaDesktop", version: "1.98.0" },
-  lampblack: "0.1.0",
   macos: "27.3",
   iconStyle: "RegularDark",
   reviewNote: "",
@@ -31,7 +32,7 @@ const env = () => ({
 });
 
 const post = (body) =>
-  new Request("https://report.wodiom.com/lampblack", {
+  new Request("https://report.wodiom.com/", {
     method: "POST",
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
@@ -49,7 +50,7 @@ beforeEach(() => {
 });
 afterEach(() => (globalThis.fetch = realFetch));
 
-test("a first report stores the icons and opens an issue titled with the bundle ID", async () => {
+test("a first report stores the images and opens an issue titled with the product and bundle ID", async () => {
   const res = await handle(post(good()), env());
   assert.equal(res.status, 201);
   assert.deepEqual(await res.json(), { number: 12 });
@@ -58,12 +59,12 @@ test("a first report stores the icons and opens an issue titled with the bundle 
   const [key] = stored.keys();
   assert.match(key, /^[0-9a-f-]{36}\/light\.png$/);
 
-  assert.ok(decodeURIComponent(calls[0].url).includes('in:title "(com.canva.CanvaDesktop)"'));
+  assert.ok(decodeURIComponent(calls[0].url).includes('label:lampblack in:title "(com.canva.CanvaDesktop)"'));
   const create = calls[1];
   assert.equal(create.url, "https://api.github.com/repos/o/reports/issues");
-  assert.equal(create.body.title, "Canva (com.canva.CanvaDesktop)");
-  assert.deepEqual(create.body.labels, ["logo"]);
-  assert.ok(create.body.body.includes(`https://report.wodiom.com/lampblack/files/${key}`));
+  assert.equal(create.body.title, "Lampblack: Canva (com.canva.CanvaDesktop)");
+  assert.deepEqual(create.body.labels, ["lampblack", "logo"]);
+  assert.ok(create.body.body.includes(`https://report.wodiom.com/files/${key}`));
   assert.ok(create.body.body.includes("me@example.com"));
 });
 
@@ -74,21 +75,21 @@ test("a report on an app with an open issue becomes a comment and adds its label
   assert.deepEqual(await res.json(), { number: 4 });
   assert.equal(calls[1].url, "https://api.github.com/repos/o/reports/issues/4/comments");
   assert.equal(calls[2].url, "https://api.github.com/repos/o/reports/issues/4/labels");
-  assert.deepEqual(calls[2].body, { labels: ["macos-version"] });
+  assert.deepEqual(calls[2].body, { labels: ["lampblack", "macos-version"] });
   assert.equal(calls.length, 3);
 });
 
-test("stored icons are served back as PNGs", async () => {
+test("stored images are served back as PNGs", async () => {
   await handle(post(good()), env());
   const e = env();
   e.REPORT_FILES.get = async (key) => (stored.has(key) ? { body: stored.get(key) } : null);
   const [key] = stored.keys();
-  const res = await handle(new Request(`https://report.wodiom.com/lampblack/files/${key}`), e);
+  const res = await handle(new Request(`https://report.wodiom.com/files/${key}`), e);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "image/png");
 
   const missing = await handle(
-    new Request("https://report.wodiom.com/lampblack/files/00000000-0000-0000-0000-000000000000/light.png"),
+    new Request("https://report.wodiom.com/files/00000000-0000-0000-0000-000000000000/light.png"),
     e,
   );
   assert.equal(missing.status, 404);
@@ -97,6 +98,8 @@ test("stored icons are served back as PNGs", async () => {
 test("rejects what the app shouldn't send, before storing anything", async () => {
   const bad = [
     { ...good(), kind: "ugly" },
+    { ...good(), product: "nope" },
+    { ...good(), product: undefined },
     { ...good(), app: { name: "Canva", bundleID: "com.canva/../x" } },
     { ...good(), email: "nope" },
     { ...good(), images: { lampblack: PNG } },
@@ -132,5 +135,6 @@ test("the body keeps the table intact and pings nobody", () => {
   const body = reportBody(report, { light: "https://x/l.png" });
   assert.ok(body.includes("@\u200Boctocat"));
   assert.ok(body.includes("| App | A\\|B 1.98.0 |"));
+  assert.ok(body.includes("| Product | Lampblack 0.1.0 |"));
   assert.ok(!body.includes("alt=\"Lampblack\""));
 });

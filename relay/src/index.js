@@ -1,7 +1,7 @@
-import { InvalidReport, KINDS, issueTitle, reportBody, searchQuery, validate } from "./report.js";
+import { InvalidReport, issueTitle, labels, reportBody, searchQuery, validate } from "./report.js";
 
 const MAX_BODY_BYTES = 1536 * 1024;
-const FILES = /^\/lampblack\/files\/([0-9a-f-]{36})\/(light|lampblack|macos)\.png$/;
+const FILES = /^\/files\/([0-9a-f-]{36})\/([a-z]+)\.png$/;
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -13,7 +13,7 @@ async function github(env, method, path, body) {
       authorization: `Bearer ${env.GITHUB_TOKEN}`,
       accept: "application/vnd.github+json",
       "x-github-api-version": "2022-11-28",
-      "user-agent": "lampblack-report-relay",
+      "user-agent": "wodiom-report-relay",
       ...(body ? { "content-type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -22,22 +22,21 @@ async function github(env, method, path, body) {
   return res.json();
 }
 
-/// Adds the report to the app's open issue, or opens one. Search can lag a
+/// Adds the report to the open issue for its product and app, or opens one. Search can lag a
 /// minute behind, so two quick reports on a new app may open two issues.
 async function file(env, report, body) {
-  const label = KINDS[report.kind];
   const q = encodeURIComponent(searchQuery(env.REPORTS_REPO, report));
   const found = await github(env, "GET", `/search/issues?q=${q}&sort=created&order=asc&per_page=1`);
   const existing = found.items?.[0];
   if (existing) {
     await github(env, "POST", `/repos/${env.REPORTS_REPO}/issues/${existing.number}/comments`, { body });
-    await github(env, "POST", `/repos/${env.REPORTS_REPO}/issues/${existing.number}/labels`, { labels: [label] });
+    await github(env, "POST", `/repos/${env.REPORTS_REPO}/issues/${existing.number}/labels`, { labels: labels(report) });
     return existing.number;
   }
   const issue = await github(env, "POST", `/repos/${env.REPORTS_REPO}/issues`, {
     title: issueTitle(report),
     body,
-    labels: [label],
+    labels: labels(report),
   });
   return issue.number;
 }
@@ -54,7 +53,7 @@ export async function handle(request, env) {
   const url = new URL(request.url);
   const files = url.pathname.match(FILES);
   if (files && request.method === "GET") return serveFile(env, files[1], files[2]);
-  if (url.pathname !== "/lampblack") return json(404, { error: "Not found." });
+  if (url.pathname !== "/") return json(404, { error: "Not found." });
   if (request.method !== "POST") return json(405, { error: "Use POST." });
   if (env.REPORTS_ENABLED !== "true") return json(503, { error: "Reports are switched off right now." });
 
@@ -81,11 +80,11 @@ export async function handle(request, env) {
   try {
     for (const [name, bytes] of Object.entries(report.images)) {
       await env.REPORT_FILES.put(`${id}/${name}.png`, bytes, { httpMetadata: { contentType: "image/png" } });
-      imageURLs[name] = `${url.origin}/lampblack/files/${id}/${name}.png`;
+      imageURLs[name] = `${url.origin}/files/${id}/${name}.png`;
     }
   } catch (err) {
     console.error(err);
-    return json(502, { error: "Couldn't store the icons." });
+    return json(502, { error: "Couldn't store the images." });
   }
 
   try {

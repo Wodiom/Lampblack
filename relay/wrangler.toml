@@ -1,18 +1,18 @@
-name = "lampblack-report-relay"
+name = "wodiom-report-relay"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
 routes = [{ pattern = "report.wodiom.com", custom_domain = true }]
 
 [vars]
-REPORTS_REPO = "Wodiom/lampblack-reports"
+REPORTS_REPO = "Wodiom/reports"
 # Flip to "false" and redeploy to stop taking reports (spam, outage).
 REPORTS_ENABLED = "true"
 
-# Icons from reports, served back at /lampblack/files/<id>/<name>.png.
+# Images from reports, served back at /files/<id>/<name>.png.
 [[r2_buckets]]
 binding = "REPORT_FILES"
-bucket_name = "lampblack-reports"
+bucket_name = "wodiom-reports"
 
 # Workers rate limiting only counts over 10 s or 60 s windows.
 [[ratelimits]]

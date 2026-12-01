@@ -1,8 +1,8 @@
 {
-  "name": "lampblack-report-relay",
+  "name": "wodiom-report-relay",
   "version": "1.0.0",
   "private": true,
-  "description": "Turns bad-icon reports from Lampblack into GitHub issues",
+  "description": "Turns in-app reports from Wodiom apps into GitHub issues",
   "type": "module",
   "scripts": {
     "test": "node --test",

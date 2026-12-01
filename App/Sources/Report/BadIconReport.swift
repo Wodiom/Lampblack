@@ -1,7 +1,7 @@
 import AppKit
 import LampblackKit
 
-/// A bad-icon report as the relay at report.wodiom.com takes it (source: `relay/` in this repo;
+/// A bad-icon report as the Wodiom report relay at report.wodiom.com takes it (source: `relay/` in this repo;
 /// change the payload in both places together). No license key, Mac name or file path goes in it.
 struct BadIconReport {
     static let endpoint: URL = {
@@ -9,7 +9,7 @@ struct BadIconReport {
         // Points a Debug build at `npx wrangler dev` in relay/.
         if let local = ProcessInfo.processInfo.environment["LAMPBLACK_REPORT_URL"].flatMap(URL.init(string:)) { return local }
         #endif
-        return URL(string: "https://report.wodiom.com/lampblack")!
+        return URL(string: "https://report.wodiom.com/")!
     }()
     /// Size of the icons sent along.
     static let pixels = 256
@@ -44,9 +44,11 @@ struct BadIconReport {
 
     private struct Payload: Encodable {
         struct App: Encodable { let name, bundleID, version: String }
+        var product = "lampblack"
+        let productVersion: String
         let kind: String
         let app: App
-        let lampblack, macos, iconStyle, reviewNote, note, email: String
+        let macos, iconStyle, reviewNote, note, email: String
         let images: [String: String]
     }
 
@@ -62,11 +64,11 @@ struct BadIconReport {
             if let image { images[name] = try IcnsBuilder.pngData(image).base64EncodedString() }
         }
         return Payload(
+            productVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             kind: kind.rawValue,
             app: .init(name: app.deletingPathExtension().lastPathComponent,
                        bundleID: bundle?.bundleIdentifier ?? "unknown",
                        version: bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
-            lampblack: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             macos: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
             iconStyle: UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme") ?? "",
             reviewNote: reviewNote ?? "",
