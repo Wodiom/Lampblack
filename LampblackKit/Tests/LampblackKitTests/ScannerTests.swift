@@ -150,6 +150,17 @@ enum Catalog {
         #expect(results.map(\.status) == [.alreadyFine])
     }
 
+    /// Like Hytale's shield or Notion's N: a light logo inside a thick black outline. In Dark the
+    /// outline merges into the dark plate but the logo stays readable, so macOS's version counts.
+    @Test func lightLogoInADarkOutlineCountsAsDarkened() throws {
+        let temp = try TempFolder()
+        let outlined = try Self.app("Outlined", icon: SyntheticIcon.make(plate: SyntheticIcon.white) {
+            SyntheticIcon.disc($0, SyntheticIcon.black, radius: 330)
+            SyntheticIcon.disc($0, CGColor(srgbRed: 0.55, green: 0.75, blue: 1, alpha: 1), radius: 180)
+        }, in: temp.url)
+        #expect(SystemDarkening.darkensIcon(of: outlined) == true)
+    }
+
     /// macOS shows the catalog icon when an app ships both, even if its icns is something else.
     @Test(.enabled(if: Catalog.actoolAvailable)) func lightIconComesFromTheCatalogWhenThereIsOne() throws {
         let temp = try TempFolder()

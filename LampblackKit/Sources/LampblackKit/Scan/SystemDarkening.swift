@@ -23,10 +23,11 @@ public enum SystemDarkening {
     /// their own dark background that macOS only retouches at the rim (Cursor, Tailscale) stay
     /// near 0.01 and still need a dark icon.
     static let changedBy: Float = 0.02
-    /// Share of the logo that must still stand out from the plate in macOS's dark version. Logos
-    /// macOS keeps readable score 0.9 and up (JetBrains Toolbox, whose black edge goes, 0.69);
-    /// Ollama's black llama scores 0.01 and Minecraft's creeper 0.07.
-    static let minVisibleLogo: Float = 0.5
+    /// Share of the logo that must still stand out from the plate in macOS's dark version. Ollama's
+    /// black llama scores 0.02 and Minecraft's creeper 0.07, and both vanish. Logos with a dark
+    /// outline around light parts lose only the outline and stay readable: Notion Calendar 0.27,
+    /// Notion 0.30, Transmission 0.38, Hytale's shield 0.47. Most others score 0.7 and up.
+    static let minVisibleLogo: Float = 0.2
     /// Logo pixels are the ones this far (RGB distance) from the light icon's plate colour, and a
     /// logo pixel stands out in Dark when it is this far from the dark plate's colour...
     static let logoDistance: Float = 0.3
