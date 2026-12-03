@@ -10,7 +10,7 @@ public enum PlateCaptureError: Error, Equatable {
     case emptyRender
 }
 
-/// The dark plate macOS draws behind app icons in Dark mode, at each pixel size.
+/// The plate macOS draws behind app icons, dark in Dark mode and light otherwise, at each pixel size.
 public struct Plate: Sendable {
     let images: [Int: CGImage]
 
@@ -32,24 +32,25 @@ public enum PlateCapture {
     /// drawing one before it's ready gives a blank image, more often under load.
     static let sizeTimeout: TimeInterval = 3
 
-    public static func capture(sizes: [Int] = defaultSizes) throws -> Plate {
+    /// `dark` picks the plate macOS draws in Dark mode; otherwise the light one.
+    public static func capture(sizes: [Int] = defaultSizes, dark: Bool = true) throws -> Plate {
         for _ in 1...attempts {
-            if let plate = try captureOnce(sizes: sizes) { return plate }
+            if let plate = try captureOnce(sizes: sizes, dark: dark) { return plate }
         }
         throw PlateCaptureError.emptyRender
     }
 
     /// The plate saved in `folder` when it was captured on this macOS build with this icon style,
     /// otherwise a fresh capture, saved there. Capturing takes about a second.
-    public static func cached(in folder: URL) throws -> Plate {
-        let file = folder.appendingPathComponent("plate.plist")
+    public static func cached(in folder: URL, dark: Bool = true) throws -> Plate {
+        let file = folder.appendingPathComponent(dark ? "plate.plist" : "plate-light.plist")
         let key = systemKey
         if let data = try? Data(contentsOf: file),
            let stored = try? PropertyListDecoder().decode(StoredPlate.self, from: data),
            stored.key == key, let plate = stored.plate() {
             return plate
         }
-        let plate = try capture()
+        let plate = try capture(dark: dark)
         if let stored = try? StoredPlate(key: key, plate: plate) {
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
@@ -101,7 +102,7 @@ public enum PlateCapture {
     }
 
     /// nil when some size never came back with an opaque middle.
-    private static func captureOnce(sizes: [Int]) throws -> Plate? {
+    private static func captureOnce(sizes: [Int], dark: Bool) throws -> Plate? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lampblack-plate-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let host = try makeHost(in: folder)
@@ -111,6 +112,13 @@ public enum PlateCapture {
         for pixels in sizes {
             let deadline = Date().addingTimeInterval(sizeTimeout)
             while images[pixels] == nil {
+                // NSImage draws in the icon style, which may be Dark even in a Light drawing
+                // appearance; Icon Services can be asked for Light directly.
+                if !dark {
+                    guard let image = SystemDarkening.lightIcon(of: host, pixels: pixels), isOpaqueInTheMiddle(image) else { return nil }
+                    images[pixels] = image
+                    continue
+                }
                 guard let image = render(icon, pixels: pixels) else { throw PlateCaptureError.renderFailed(pixels) }
                 if isOpaqueInTheMiddle(image) {
                     images[pixels] = image

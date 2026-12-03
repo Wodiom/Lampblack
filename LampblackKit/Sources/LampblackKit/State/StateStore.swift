@@ -9,6 +9,14 @@ public struct AppRecord: Codable, Equatable, Sendable {
         case needsNewIcon
     }
 
+    /// An icon the user brought instead of the one Lampblack makes.
+    public enum Own: String, Codable, Sendable {
+        /// Their dark icon; Lampblack's icon comes off while icons are light, as usual.
+        case dark
+        /// Their dark icon, and the icns's light half is their light icon, shown while icons are light.
+        case darkAndLight
+    }
+
     public var path: String
     public var bundleID: String?
     /// `AppIconSource.fingerprint` of the light icon the dark icon was made from.
@@ -18,6 +26,9 @@ public struct AppRecord: Codable, Equatable, Sendable {
     /// Name of the resource fork in `previous` holding the custom icon Lampblack replaced, if any.
     public var previousIcon: String?
     public var state: State
+    /// Set when the user brought the icon: it stays through updates that change the app's own
+    /// icon, since it wasn't made from that icon.
+    public var own: Own?
 }
 
 /// Everything the helper remembers: `state.json` plus the icon files it names. Icons are kept as

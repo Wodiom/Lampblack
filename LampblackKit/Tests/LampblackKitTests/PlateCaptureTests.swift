@@ -53,4 +53,13 @@ import Testing
         #expect(c.redComponent < 0.2 && c.greenComponent < 0.2 && c.blueComponent < 0.2)
         #expect(rep.colorAt(x: 1, y: 1)!.alphaComponent == 0)
     }
+
+    @Test func lightPlateIsLightAndOpaqueInTheMiddle() throws {
+        let plate = try PlateCapture.capture(sizes: [256], dark: false)
+        let rep = NSBitmapImageRep(cgImage: try #require(plate.image(pixels: 256)))
+        let c = rep.colorAt(x: 128, y: 128)!.usingColorSpace(.sRGB)!
+        #expect(c.alphaComponent == 1)
+        #expect(c.redComponent > 0.8 && c.greenComponent > 0.8 && c.blueComponent > 0.8)
+        #expect(rep.colorAt(x: 1, y: 1)!.alphaComponent == 0)
+    }
 }

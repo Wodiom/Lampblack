@@ -44,6 +44,14 @@ public struct DarkGenerator: Sendable {
         return DarkIcon(images: images, needsReview: problem)
     }
 
+    /// Whether `image` is a finished icon with a plate of its own, so it can go on as it is. Anything
+    /// else, such as a bare logo, is meant to be set on the dark plate.
+    public func isFinishedIcon(_ image: CGImage) -> Bool {
+        guard let plate1024 = plate.image(pixels: LogoExtractor.size), let mask = try? Bitmap(plate1024),
+              let icon = try? Bitmap(image, pixels: LogoExtractor.size) else { return false }
+        return LogoExtractor.onPlate(icon, plateMask: mask) != nil
+    }
+
     private func composite(_ layer: CGImage, on plateImage: CGImage, pixels: Int) throws -> CGImage {
         guard let ctx = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,

@@ -49,26 +49,30 @@ public final class IconService: @unchecked Sendable {
 
     public var records: [AppRecord] { lock.withLock { store.records } }
 
-    /// `icns` holds the light icon with the dark one in its dark slot; only the dark one is written,
-    /// and only while the Mac is in Dark mode.
-    public func apply(app: URL, icns: Data) throws {
+    /// `icns` holds the light icon with the dark one in its dark slot. Only the set for the current
+    /// appearance is written: the dark one in Dark mode, and in Light mode the light one when it is
+    /// the user's own (`own == .darkAndLight`), otherwise nothing.
+    public func apply(app: URL, icns: Data, own: AppRecord.Own? = nil) throws {
         try lock.withLock {
             let path = try checked(app)
-            guard let darkSet = (try? IcnsFile(data: icns))?.darkSet else { throw IconServiceError.badIcon }
+            guard (try? IcnsFile(data: icns))?.darkSet != nil else { throw IconServiceError.badIcon }
             let fingerprint = try AppIconSource.fingerprint(of: app)
             let existing = store.record(for: path)
             // Re-applying over Lampblack's own icon must keep the user's icon from before the first apply.
             var previous = existing?.previousIcon
-            if store.dark {
+            if let shown = try shownIcon(icns, own: own) {
                 let wasOurs = CustomIconWriter.isLampblackIcon(app)
-                let replaced = try writing(path) { try CustomIconWriter.apply(icns: IcnsBuilder.icns(entries: darkSet.entries), to: app) }
+                let replaced = try writing(path) { try CustomIconWriter.apply(icns: shown, to: app) }
                 if !wasOurs, let replaced { previous = try store.storePrevious(replaced.resourceFork) }
+            } else if CustomIconWriter.isLampblackIcon(app) {
+                // The user's light icon is on, and the new icon has none.
+                try writing(path) { try CustomIconWriter.revert(app, restoring: previousIcon(previous)) }
             } else if existing == nil, let users = CustomIconWriter.customIcon(app) {
                 // Nothing to write in Light mode, but the user's icon has to be kept for when Dark covers it.
                 previous = try store.storePrevious(users.resourceFork)
             }
             try store.save(AppRecord(path: path, bundleID: Bundle(url: app)?.bundleIdentifier, lightFingerprint: fingerprint,
-                                     icon: store.storeIcon(icns), previousIcon: previous, state: .applied))
+                                     icon: store.storeIcon(icns), previousIcon: previous, state: .applied, own: own))
         }
     }
 
@@ -83,17 +87,17 @@ public final class IconService: @unchecked Sendable {
                 let app = URL(fileURLWithPath: record.path)
                 guard FileManager.default.fileExists(atPath: record.path) else { continue }
                 do {
-                    if dark {
-                        // Updated while in Light mode to a new light icon: the old dark icon no longer matches.
-                        guard try AppIconSource.fingerprint(of: app) == record.lightFingerprint else {
-                            record.state = .needsNewIcon
-                            try store.save(record)
-                            continue
-                        }
-                        try writing(record.path) { try CustomIconWriter.apply(icns: darkIcon(record), to: app) }
+                    // Updated while in Light mode to a new light icon: the old dark icon no longer matches.
+                    if dark, record.own == nil, try AppIconSource.fingerprint(of: app) != record.lightFingerprint {
+                        record.state = .needsNewIcon
+                        try store.save(record)
+                        continue
+                    }
+                    if let shown = try shownIcon(record) {
+                        try writing(record.path) { try CustomIconWriter.apply(icns: shown, to: app) }
                     } else {
                         guard CustomIconWriter.isLampblackIcon(app) else { continue }
-                        try writing(record.path) { try CustomIconWriter.revert(app, restoring: previousIcon(record)) }
+                        try writing(record.path) { try CustomIconWriter.revert(app, restoring: previousIcon(record.previousIcon)) }
                     }
                     changed.append(record.path)
                 } catch {
@@ -130,28 +134,28 @@ public final class IconService: @unchecked Sendable {
 
     /// Puts Lampblack icons back on apps that lost them, which is what an app update does. When the
     /// update brought a new light icon, the old dark icon is left off and the record waits for a new
-    /// one. Returns the paths it re-applied. In Light mode apps show their own icons, so there is
-    /// nothing to put back.
+    /// one, unless the user brought it. Returns the paths it re-applied. In Light mode apps show
+    /// their own icons, so only the user's own light icons are put back.
     @discardableResult
     public func reconcile() -> [String] {
         lock.withLock {
-            guard store.dark else { return [] }
             var restored: [String] = []
             for var record in store.records where record.state == .applied {
                 let app = URL(fileURLWithPath: record.path)
-                guard FileManager.default.fileExists(atPath: record.path), !CustomIconWriter.isLampblackIcon(app) else { continue }
+                guard FileManager.default.fileExists(atPath: record.path), !CustomIconWriter.isLampblackIcon(app),
+                      let shown = try? shownIcon(record) else { continue }
                 // The user set an icon of their own after Lampblack's: theirs wins.
                 if CustomIconWriter.hasCustomIcon(app) {
                     try? store.remove(record.path)
                     continue
                 }
                 do {
-                    guard try AppIconSource.fingerprint(of: app) == record.lightFingerprint else {
+                    if record.own == nil, try AppIconSource.fingerprint(of: app) != record.lightFingerprint {
                         record.state = .needsNewIcon
                         try store.save(record)
                         continue
                     }
-                    try CustomIconWriter.apply(icns: darkIcon(record), to: app)
+                    try CustomIconWriter.apply(icns: shown, to: app)
                     restored.append(record.path)
                 } catch {
                     continue
@@ -164,19 +168,28 @@ public final class IconService: @unchecked Sendable {
     private func revert(_ record: AppRecord) throws {
         let app = URL(fileURLWithPath: record.path)
         if CustomIconWriter.isLampblackIcon(app) {
-            try writing(record.path) { try CustomIconWriter.revert(app, restoring: previousIcon(record)) }
+            try writing(record.path) { try CustomIconWriter.revert(app, restoring: previousIcon(record.previousIcon)) }
         }
         try store.remove(record.path)
     }
 
-    /// The dark half of the app's stored icon, as an icon of its own.
-    private func darkIcon(_ record: AppRecord) throws -> Data {
-        guard let dark = try IcnsFile(data: store.icon(record.icon)).darkSet else { throw IconServiceError.badIcon }
-        return IcnsBuilder.icns(entries: dark.entries)
+    /// The part of the app's stored icon that belongs on it in the current appearance, as an icon of
+    /// its own, or nil when the app shows its own icon.
+    private func shownIcon(_ record: AppRecord) throws -> Data? {
+        try shownIcon(store.icon(record.icon), own: record.own)
     }
 
-    private func previousIcon(_ record: AppRecord) throws -> PreviousIcon? {
-        try record.previousIcon.map { PreviousIcon(resourceFork: try store.previous($0)) }
+    private func shownIcon(_ icns: Data, own: AppRecord.Own?) throws -> Data? {
+        let file = try IcnsFile(data: icns)
+        if store.dark {
+            guard let dark = file.darkSet else { throw IconServiceError.badIcon }
+            return IcnsBuilder.icns(entries: dark.entries)
+        }
+        return own == .darkAndLight ? IcnsBuilder.icns(entries: file.entries) : nil
+    }
+
+    private func previousIcon(_ name: String?) throws -> PreviousIcon? {
+        try name.map { PreviousIcon(resourceFork: try store.previous($0)) }
     }
 
     /// Runs a write to the bundle at `path`. App Management refuses notarized apps with EPERM, even

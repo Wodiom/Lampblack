@@ -250,4 +250,26 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         // So dark a plate has no colour worth carrying over: the logo stays white.
         #expect(pixel(out, 512, 512).luminance > 0.9)
     }
+
+    @Test func iconWithItsOwnPlateIsFinished() throws {
+        let finished = SyntheticIcon.make(plate: SyntheticIcon.black) { SyntheticIcon.disc($0, SyntheticIcon.red) }
+        let logo = SyntheticIcon.make(plate: nil) { SyntheticIcon.disc($0, SyntheticIcon.red, radius: 400) }
+        #expect(generator.isFinishedIcon(finished))
+        #expect(!generator.isFinishedIcon(logo))
+    }
+
+    /// Only a bare light logo, set on the light plate: Lampblack makes the dark icon from it.
+    @Test func ownLightLogoGoesOnTheLightPlateAndMakesTheDarkIcon() throws {
+        let lightPlate = try PlateCapture.capture(dark: false)
+        let logo = SyntheticIcon.make(plate: nil) { SyntheticIcon.disc($0, SyntheticIcon.red, radius: 300) }
+        let own = OwnIcon(dark: nil, light: .init(image: logo, onPlate: true), darkPlate: Self.plate, lightPlate: lightPlate)
+        #expect(own.own == .darkAndLight)
+
+        let icns = try IcnsFile(data: own.icns(appLight: logo))
+        let light = try icns.image(for: "ic09"), dark = try #require(icns.darkSet).image(for: "ic09")
+        #expect(pixel(light, 256, 256).r > 0.8 && pixel(light, 256, 256).g < 0.2)
+        #expect(pixel(light, 256, 70).luminance > 0.8 && pixel(light, 256, 70).a > 0.99)
+        #expect(pixel(dark, 256, 256).r > 0.8 && pixel(dark, 256, 256).g < 0.2)
+        #expect(pixel(dark, 256, 70).luminance < 0.2 && pixel(dark, 256, 70).a > 0.99)
+    }
 }

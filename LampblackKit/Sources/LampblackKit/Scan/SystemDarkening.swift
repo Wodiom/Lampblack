@@ -54,6 +54,12 @@ public enum SystemDarkening {
         return try? render(icon, pixels: pixels, dark: true)?.cgImage()
     }
 
+    /// The icon as macOS draws it in Light at `pixels`, whatever the icon style is set to.
+    static func lightIcon(of app: URL, pixels: Int) -> CGImage? {
+        guard let icon = IconServices.bundleIcon(app) else { return nil }
+        return try? render(icon, pixels: pixels, dark: false)?.cgImage()
+    }
+
     private static func difference(_ a: Bitmap, _ b: Bitmap) -> Float {
         var sum: Float = 0
         for i in stride(from: 0, to: a.data.count, by: 4) {

@@ -21,7 +21,8 @@ public enum HelperIdentity {
 
 /// What the app can ask the helper to do. Errors come back as text: they are only shown to the user.
 @objc public protocol HelperProtocol {
-    func apply(path: String, icns: Data, reply: @escaping @Sendable (String?) -> Void)
+    /// `own` is the raw value of `AppRecord.Own` when the user brought the icon.
+    func apply(path: String, icns: Data, own: String?, reply: @escaping @Sendable (String?) -> Void)
     func revert(path: String, reply: @escaping @Sendable (String?) -> Void)
     /// Replies with the apps that failed, and why.
     func revertAll(reply: @escaping @Sendable ([String: String]) -> Void)
@@ -35,10 +36,12 @@ public enum HelperIdentity {
 public struct HelperRecord: Codable, Equatable, Sendable {
     public let path: String
     public let state: AppRecord.State
+    public let own: AppRecord.Own?
 
-    public init(path: String, state: AppRecord.State) {
+    public init(path: String, state: AppRecord.State, own: AppRecord.Own? = nil) {
         self.path = path
         self.state = state
+        self.own = own
     }
 }
 
@@ -65,8 +68,8 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         let service: IconService
         init(service: IconService) { self.service = service }
 
-        func apply(path: String, icns: Data, reply: @escaping @Sendable (String?) -> Void) {
-            reply(Self.run { try service.apply(app: URL(fileURLWithPath: path), icns: icns) })
+        func apply(path: String, icns: Data, own: String?, reply: @escaping @Sendable (String?) -> Void) {
+            reply(Self.run { try service.apply(app: URL(fileURLWithPath: path), icns: icns, own: own.flatMap(AppRecord.Own.init)) })
         }
 
         func revert(path: String, reply: @escaping @Sendable (String?) -> Void) {
@@ -78,7 +81,7 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         }
 
         func status(reply: @escaping @Sendable (Data) -> Void) {
-            let records = service.records.map { HelperRecord(path: $0.path, state: $0.state) }
+            let records = service.records.map { HelperRecord(path: $0.path, state: $0.state, own: $0.own) }
             reply((try? JSONEncoder().encode(records)) ?? Data("[]".utf8))
         }
 
@@ -134,8 +137,8 @@ public final class HelperClient: @unchecked Sendable {
 
     deinit { connection.invalidate() }
 
-    public func apply(app: URL, icns: Data) async throws {
-        try check(await call { helper, done in helper.apply(path: app.path, icns: icns, reply: done) })
+    public func apply(app: URL, icns: Data, own: AppRecord.Own? = nil) async throws {
+        try check(await call { helper, done in helper.apply(path: app.path, icns: icns, own: own?.rawValue, reply: done) })
     }
 
     public func revert(app: URL) async throws {

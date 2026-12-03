@@ -35,6 +35,9 @@ struct MainView: View {
             .navigationSplitViewColumnWidth(200)
         } detail: {
             AppGrid(group: group ?? .ready)
+                .sheet(isPresented: Binding(get: { model.bringingIcon != nil }, set: { if !$0 { model.bringingIcon = nil } })) {
+                    if let bringing = model.bringingIcon { OwnIconSheet(item: bringing.item, dropped: bringing.dropped) }
+                }
         }
         .navigationTitle(group?.title ?? "")
         .sheet(isPresented: Binding(get: { model.reporting != nil }, set: { if !$0 { model.reporting = nil } })) {
@@ -114,6 +117,7 @@ struct Tile: View {
             .font(.callout)
             switch group {
             case .applied:
+                if item.own { Text("Your icon").font(.caption).foregroundStyle(.secondary) }
                 Button("Revert") { Task { await model.revert([item]) } }
             case .custom:
                 Button("Include") { Task { await model.include(item) } }
@@ -125,12 +129,18 @@ struct Tile: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.fill.quaternary, in: .rect(cornerRadius: 12))
         .contextMenu {
-            if group != .custom {
+            Button("Use Your Own Icon…") { model.bringingIcon = (item, nil) }
+            if group != .custom && !item.own {
                 Button("Report Bad Icon…") { model.reporting = (item, group) }
             }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first, !model.working else { return false }
+            model.bringingIcon = (item, url)
+            return true
         }
         .overlay(alignment: .topLeading) {
             if group == .ready {

@@ -45,9 +45,8 @@ enum LogoExtractor {
             return ExtractedLogo(layer: Bitmap(width: size, height: size), problem: "The icon is empty", background: nil)
         }
 
-        let onPlate = place(icon, from: iconBounds, into: systemPlate)
         var problem: String?
-        if followsIconGrid(iconBounds, systemPlate), hasPlateShape(onPlate, plateMask: plateMask) {
+        if let onPlate = onPlate(icon, plateMask: plateMask) {
             let model = GradientModel.fit(onPlate, at: bandPixels(systemPlate, mask: plateMask) + cornerRimPixels(systemPlate, mask: plateMask))
             if model.residual <= maxPlateResidual {
                 return ExtractedLogo(layer: logo(from: onPlate, model: model, plateMask: plateMask), problem: nil, background: model)
@@ -59,6 +58,14 @@ enum LogoExtractor {
         let target = systemPlate.insetBy(dx: systemPlate.width * (1 - freeShapeScale) / 2,
                                          dy: systemPlate.height * (1 - freeShapeScale) / 2)
         return ExtractedLogo(layer: place(icon, from: iconBounds, into: fit(iconBounds.size, in: target)), problem: problem, background: nil)
+    }
+
+    /// `icon` scaled so its outline lands on the system plate, when it has the plate's shape.
+    static func onPlate(_ icon: Bitmap, plateMask: Bitmap) -> Bitmap? {
+        guard let systemPlate = plateMask.opaqueBounds(), let iconBounds = icon.opaqueBounds(),
+              followsIconGrid(iconBounds, systemPlate) else { return nil }
+        let placed = place(icon, from: iconBounds, into: systemPlate)
+        return hasPlateShape(placed, plateMask: plateMask) ? placed : nil
     }
 
     /// Filled where the system plate is solid, and mostly see-through in the plate's rounded corners.

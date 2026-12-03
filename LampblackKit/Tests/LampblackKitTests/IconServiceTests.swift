@@ -251,4 +251,56 @@ import Testing
         try reopened.apply(app: app.url, icns: darkIcns())
         #expect(!CustomIconWriter.hasCustomIcon(app.url))
     }
+
+    @Test func ownIconComesBackAfterAnUpdateWithANewIcon() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns(), own: .dark)
+
+        try update(app.url, icon: red, in: s.apps.url)
+
+        #expect(s.service.reconcile() == [app.url.path])
+        #expect(try shownColor(app.url) == .blue)
+        #expect(s.service.records.first?.state == .applied)
+    }
+
+    @Test func ownLightIconShowsWhileIconsAreLight() throws {
+        let s = try setup()
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns(), own: .darkAndLight)
+        #expect(try shownColor(app.url) == .blue)
+
+        #expect(try s.service.setAppearance(dark: false) == [app.url.path])
+        #expect(CustomIconWriter.isLampblackIcon(app.url))
+        #expect(try shownColor(app.url) == .red)
+
+        try s.service.setAppearance(dark: true)
+        #expect(try shownColor(app.url) == .blue)
+
+        try s.service.revert(app: app.url)
+        #expect(!CustomIconWriter.hasCustomIcon(app.url))
+    }
+
+    @Test func ownLightIconComesBackAfterAnUpdateInLightMode() throws {
+        let s = try setup()
+        try s.service.setAppearance(dark: false)
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns(), own: .darkAndLight)
+        #expect(try shownColor(app.url) == .red)
+
+        try update(app.url, icon: green, in: s.apps.url)
+        #expect(s.service.reconcile() == [app.url.path])
+        #expect(try shownColor(app.url) == .red)
+    }
+
+    @Test func replacingAnOwnLightIconInLightModeTakesItOff() throws {
+        let s = try setup()
+        try s.service.setAppearance(dark: false)
+        let app = try TestApp.make(iconIcns: lightIcns(green), in: s.apps.url)
+        try s.service.apply(app: app.url, icns: darkIcns(), own: .darkAndLight)
+
+        try s.service.apply(app: app.url, icns: darkIcns())
+        #expect(!CustomIconWriter.hasCustomIcon(app.url))
+        #expect(s.service.records.first?.own == nil)
+    }
 }

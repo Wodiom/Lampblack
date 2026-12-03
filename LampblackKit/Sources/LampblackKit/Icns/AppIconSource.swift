@@ -92,6 +92,16 @@ public enum AppIconSource {
         return try IcnsBuilder.scaled(image, to: sourcePixels)
     }
 
+    /// An image the user picked for an icon: an app (its own icon), an icns, or any image file.
+    public static func image(at url: URL) throws -> CGImage {
+        if url.pathExtension.lowercased() == "app" { return try originalLightIcon(of: url) }
+        if let image = try? IcnsFile(data: Data(contentsOf: url)).largestImage() {
+            return try IcnsBuilder.scaled(image, to: sourcePixels)
+        }
+        guard let image = NSImage(contentsOf: url) else { throw AppIconSourceError.noIcon(url.path) }
+        return try render(image)
+    }
+
     static func render(_ image: NSImage) throws -> CGImage {
         var result: CGImage?
         NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {

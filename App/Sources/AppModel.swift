@@ -18,6 +18,8 @@ struct AppItem: Identifiable {
     var light: CGImage?
     /// Reported as a bad icon and left out until its icon changes: never checked or applied automatically.
     var leftOut = false
+    /// Applied with an icon the user brought.
+    var own = false
 
     var id: String { url.path }
 
@@ -63,6 +65,8 @@ final class AppModel {
     let leftOutApps = LeftOutApps()
     /// The app whose Report Bad Icon sheet is open, and the group it was opened from.
     var reporting: (item: AppItem, group: AppGroup)?
+    /// The app whose Use Your Own Icon sheet is open, and an image dropped on its tile to start with.
+    var bringingIcon: (item: AppItem, dropped: URL?)?
     let license = LicenseManager(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(HelperIdentity.appBundleID))
 
@@ -201,21 +205,24 @@ final class AppModel {
             return
         }
         let records = helper == .ready ? (try? await client.status()) ?? [] : []
-        sort(results, applied: Set(records.filter { $0.state == .applied }.map(\.path)))
+        sort(results, records: records)
         rememberInstalledApps()
         scanning = false
         await refreshUpdatedApps(records)
     }
 
-    /// `applied` are the apps the helper looks after. In Light mode they show their own icon, so the
+    /// `records` are the apps the helper looks after. In Light mode they show their own icon, so the
     /// scan alone would list them as needing one.
-    private func sort(_ results: [ScannedApp], applied: Set<String>) {
+    private func sort(_ results: [ScannedApp], records: [HelperRecord]) {
         let leftOut = leftOutApps.prune(keeping: results.map(\.url))
+        let applied = Set(records.filter { $0.state == .applied }.map(\.path))
+        let own = Set(records.filter { $0.own != nil }.map(\.path))
         var groups: [AppGroup: [AppItem]] = [:]
         for app in results {
             var item = AppItem(url: app.url, name: app.url.deletingPathExtension().lastPathComponent,
                                current: Self.shownIcon(app.url), preview: AppItem.preview(app.preview), review: app.needsReview)
             item.leftOut = leftOut.contains(item.id)
+            item.own = own.contains(item.id)
             let group: AppGroup? = if applied.contains(app.url.path) { .applied } else {
                 switch app.status {
                 case .needsDark: .ready
@@ -364,6 +371,37 @@ final class AppModel {
         } catch {
             errors[item.id] = "\(error)"
         }
+    }
+
+    /// The plates an icon the user brings can be set on: dark, then light.
+    func ownIconPlates() async -> (dark: Plate, light: Plate)? {
+        let folder = Self.cacheFolder
+        return try? await Task.detached(priority: .userInitiated) {
+            (try PlateCapture.cached(in: folder), try PlateCapture.cached(in: folder, dark: false))
+        }.value
+    }
+
+    /// Applies an icon the user brought. Returns why it failed, if it did.
+    func apply(_ icon: OwnIcon, to item: AppItem) async -> String? {
+        guard license.isLicensed else { return nil }
+        working = true
+        defer { working = false }
+        let url = item.url
+        do {
+            let icns = try await Task.detached(priority: .userInitiated) {
+                try icon.icns(appLight: try? AppIconSource.originalLightIcon(of: url))
+            }.value
+            try await client.apply(app: url, icns: icns, own: icon.own)
+        } catch {
+            _ = note(error, for: item)
+            return "\(error)"
+        }
+        errors[item.id] = nil
+        selected.remove(item.id)
+        leftOutApps.bringBack(url)
+        refreshDock(for: [item.id])
+        await rescan()
+        return nil
     }
 
     /// Checking a left-out app brings it back.
