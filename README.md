@@ -36,7 +36,6 @@ open Lampblack.xcodeproj
 | `App/` | The SwiftUI app |
 | `Helper/` | The privileged helper that writes custom icons |
 | `LampblackKit/` | Scanning, icon rendering and applying, as a Swift package |
-| `docs/` | Design and plan |
 
 ## Privacy
 
