@@ -92,12 +92,18 @@ enum LogoExtractor {
         let box = plateMask.opaqueBounds() ?? .zero
         // Difference from the plate, 0 where the pixel is plate shading.
         var difference = [Float](repeating: 0, count: size * size)
+        var shade = [Bool](repeating: false, count: size * size)
         for y in 0..<size {
             for x in 0..<size where icon.alpha(x, y) > 0 {
-                let c = icon.rgb(x, y), plate = model.color(x, y)
-                if !isShade(c, of: plate) { difference[y * size + x] = abs(c - plate).max() }
+                let c = icon.rgb(x, y), plate = model.color(x, y), i = y * size + x
+                difference[i] = abs(c - plate).max()
+                shade[i] = isShade(c, of: plate)
             }
         }
+        // A shadow on the plate runs out onto the plate. A patch of plate-like shading closed in
+        // by logo all round is part of the logo instead, such as a tan highlight on a bronze lamp
+        // drawn on a cream plate, so only the patches that reach the plate are dropped.
+        for i in shadowPixels(shade: shade, difference: difference, icon: icon) { difference[i] = 0 }
         // Dithered or noisy regions flip between plate and logo pixel by pixel; deciding on the
         // neighbourhood average keeps the logo's outline smooth.
         let smoothed = boxBlur(difference, radius: 2)
@@ -111,13 +117,41 @@ enum LogoExtractor {
 
         // Pixels within 3 px of solid logo: partial ones there are the logo's anti-aliased edge.
         let nearSolid = boxBlur(share.map { $0 >= 0.99 ? 1 : 0 }, radius: 3)
+        // The smoothing also spreads the logo a few pixels onto plain plate, which would leave an
+        // outline of the light plate's colour around it, and the core of a soft shadow hugging
+        // the logo is too dark to count as shading. On the logo's outer boundary a pixel that is
+        // a mix of the plate and the logo colour beside it is that logo colour, covering the
+        // pixel by the share of the mix. Failing that, a faint or shadow-coloured pixel's
+        // coverage is its difference from the plate against the strongest difference close by.
+        let nearOutside = maxFilter(share.map { $0 > 0 ? 0 : 1 }, radius: edgeReach)
+        let interior = share.indices.map { share[$0] >= 0.99 && nearOutside[$0] == 0 }
+        let nearby = maxFilter(difference, radius: edgeReach)
         var logo = Bitmap(width: size, height: size)
         for y in 0..<size {
             for x in 0..<size {
-                let i = y * size + x, t = share[i]
+                let i = y * size + x
+                var t = share[i]
                 guard t > 0 else { continue }
                 var color = icon.rgb(x, y)
-                if t < 0.99, nearSolid[i] > 0 {
+                var unblend = t < 0.99 && nearSolid[i] > 0
+                if nearOutside[i] > 0 {
+                    // These only take away coverage the smoothing added. Raising it would turn the
+                    // faint edge of a soft glow or shadow, whose strongest difference close by is
+                    // faint too, into an opaque line.
+                    let plate = model.color(x, y)
+                    if let edge = mix(color, plate: plate, around: x, y, in: icon, interior: interior) {
+                        t = min(t, edge.share)
+                        guard t > 0.02 else { continue }
+                        logo.set(x, y, edge.logo, t * icon.alpha(x, y))
+                        continue
+                    }
+                    if difference[i] < edgeHigh || isDarkerPlate(color, plate) {
+                        t = nearby[i] > 0 ? min(t, difference[i] / nearby[i]) : 0
+                        guard t > 0.02 else { continue }
+                        unblend = true
+                    }
+                }
+                if unblend {
                     // Undo the edge's blend with the light plate to recover the logo's own colour.
                     // Elsewhere a partial pixel is faint shading and keeps its colour as drawn.
                     let plate = model.color(x, y)
@@ -127,6 +161,34 @@ enum LogoExtractor {
             }
         }
         return logo
+    }
+
+    /// How far from plain plate a pixel counts as the logo's outer boundary, and how far it
+    /// looks for the logo colour it is mixed with.
+    static let edgeReach = 3
+
+    /// The logo colour within `edgeReach` px whose mix with `plate` gives `c`, and how much of
+    /// that colour is in the mix. Nil when no colour close by explains `c` that way.
+    static func mix(_ c: SIMD3<Float>, plate: SIMD3<Float>, around x: Int, _ y: Int, in icon: Bitmap,
+                    interior: [Bool]) -> (logo: SIMD3<Float>, share: Float)? {
+        var best: (residual: Float, logo: SIMD3<Float>, share: Float)?
+        for sy in max(0, y - edgeReach)...min(size - 1, y + edgeReach) {
+            for sx in max(0, x - edgeReach)...min(size - 1, x + edgeReach) where interior[sy * size + sx] {
+                let logo = icon.rgb(sx, sy), toLogo = logo - plate, length = simd_dot(toLogo, toLogo)
+                guard length > 0.01 else { continue }
+                let share = simd_dot(c - plate, toLogo) / length
+                guard share > 0, share < 1.05 else { continue }
+                let residual = abs(c - (plate + toLogo * share)).max()
+                if residual < (best?.residual ?? 0.04) { best = (residual, logo, min(share, 1)) }
+            }
+        }
+        return best.map { ($0.logo, $0.share) }
+    }
+
+    /// The plate colour, only darker: what a shadow on the plate looks like, however deep.
+    static func isDarkerPlate(_ c: SIMD3<Float>, _ plate: SIMD3<Float>) -> Bool {
+        let scale = simd_dot(c, plate) / max(simd_dot(plate, plate), 1e-6)
+        return (0.5..<1).contains(scale) && abs(c - plate * scale).max() < 0.04
     }
 
     /// Shading drawn on the light plate (a drop shadow, a long shadow): the plate colour made
@@ -147,6 +209,31 @@ enum LogoExtractor {
             && (chromaticShade.lowerBound..<chromaticShade.upperBound).contains(ratio)
     }
 
+    /// Every shade pixel in a patch (4-connected) that touches the plain plate: a pixel that
+    /// isn't shade and hardly differs from the plate, or the icon's edge.
+    private static func shadowPixels(shade: [Bool], difference: [Float], icon: Bitmap) -> [Int] {
+        var seen = [Bool](repeating: false, count: size * size), out: [Int] = []
+        for start in 0..<(size * size) where shade[start] && !seen[start] {
+            var patch = [start], next = 0, reachesPlate = false
+            seen[start] = true
+            while next < patch.count {
+                let i = patch[next], x = i % size, y = i / size
+                next += 1
+                for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    guard nx >= 0, ny >= 0, nx < size, ny < size, icon.alpha(nx, ny) > 0 else { reachesPlate = true; continue }
+                    let j = ny * size + nx
+                    if shade[j] {
+                        if !seen[j] { seen[j] = true; patch.append(j) }
+                    } else if difference[j] < edgeLow {
+                        reachesPlate = true
+                    }
+                }
+            }
+            if reachesPlate { out += patch }
+        }
+        return out
+    }
+
     /// Mean over a (2r+1)² square, clamped at the canvas edges. Two passes (rows, columns).
     static func boxBlur(_ values: [Float], radius r: Int) -> [Float] {
         var rows = [Float](repeating: 0, count: values.count), out = rows
@@ -162,6 +249,26 @@ enum LogoExtractor {
                 var sum: Float = 0, n: Float = 0
                 for k in max(0, y - r)...min(size - 1, y + r) { sum += rows[k * size + x]; n += 1 }
                 out[y * size + x] = sum / n
+            }
+        }
+        return out
+    }
+
+    /// Largest value over a (2r+1)² square, clamped at the canvas edges. Two passes (rows, columns).
+    static func maxFilter(_ values: [Float], radius r: Int) -> [Float] {
+        var rows = [Float](repeating: 0, count: values.count), out = rows
+        for y in 0..<size {
+            for x in 0..<size {
+                var m: Float = 0
+                for k in max(0, x - r)...min(size - 1, x + r) { m = max(m, values[y * size + k]) }
+                rows[y * size + x] = m
+            }
+        }
+        for y in 0..<size {
+            for x in 0..<size {
+                var m: Float = 0
+                for k in max(0, y - r)...min(size - 1, y + r) { m = max(m, rows[k * size + x]) }
+                out[y * size + x] = m
             }
         }
         return out

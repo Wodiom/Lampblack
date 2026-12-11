@@ -179,6 +179,43 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         #expect(pixel(out, 512, 512).luminance < 0.2)
     }
 
+    /// Like a bronze lamp drawn in two shades: the whole logo is lifted to read on the dark plate,
+    /// but its darker band stays darker and its colour stays brown instead of both shades
+    /// flattening into one tone.
+    @Test func darkColouredLogoKeepsItsShading() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.3, green: 0.2, blue: 0.12, alpha: 1), radius: 250)
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.18, green: 0.11, blue: 0.07, alpha: 1), radius: 110)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let lighter = pixel(out, 512 + 180, 512), darker = pixel(out, 512, 512)
+        #expect(lighter.luminance > darker.luminance + 0.05, "\(lighter) \(darker)")
+        #expect(lighter.r > lighter.g + 0.05 && lighter.g > lighter.b + 0.03, "\(lighter)")
+        #expect(lighter.luminance > 0.3)
+    }
+
+    /// The pixels just outside a logo's edge on a white plate are plate, so on the dark plate they
+    /// show the dark plate, not a pale outline around the logo.
+    @Test func logoEdgeLeavesNoLightOutline() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { SyntheticIcon.disc($0, SyntheticIcon.red) }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let system = try #require(Self.plate.image(pixels: 1024))
+        for x in [712, 713, 714] {
+            #expect(pixel(out, x, 512).luminance <= pixel(system, x, 512).luminance + 0.02, "at \(x)")
+        }
+    }
+
+    /// Like the tan rim on a bronze lamp drawn on a cream plate: a part of the logo in a slightly
+    /// darker plate colour, closed in by the rest of the logo, is logo, not a shadow to drop.
+    @Test func plateColouredPartInsideTheLogoIsKept() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.3, green: 0.2, blue: 0.12, alpha: 1), radius: 250)
+            SyntheticIcon.disc(ctx, CGColor(srgbRed: 0.82, green: 0.82, blue: 0.82, alpha: 1), radius: 150)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        #expect(pixel(out, 512, 512).luminance > 0.6)
+    }
+
     @Test func legacyIcnsFormatsLoad() throws {
         // MakePDF.icns only has the old run-length entries (is32, il32 and masks).
         let folder = try TempFolder()
