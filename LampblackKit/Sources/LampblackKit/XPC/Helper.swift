@@ -9,7 +9,7 @@ public enum HelperIdentity {
     /// The launchd plist in the app's `Contents/Library/LaunchDaemons`.
     public static let plistName = "\(helperID).plist"
 
-    /// Only Lampblack itself, signed by Magicelk Labs, may ask the helper for anything.
+    /// Only Lampblack itself, signed by our team, may ask the helper for anything.
     public static let appRequirement = requirement(identifier: appBundleID)
     /// The app only talks to a helper signed the same way.
     public static let helperRequirement = requirement(identifier: helperID)
