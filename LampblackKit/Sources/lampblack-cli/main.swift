@@ -1,5 +1,7 @@
 import LampblackKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Developer tool for trying Lampblack's pieces on app copies. Not shipped to users.
 let usage = """
@@ -10,6 +12,7 @@ usage:
   lampblack-cli info <icon.icns>              list entries, including the dark set
   lampblack-cli sheet <out.png> <App.app>...  draw light / macOS dark / Lampblack dark per app; writes nothing to apps
   lampblack-cli layers <out-folder> <App.app>...  write each app's light icon, lifted logo, dark icon and macOS's dark, plus the plate
+  lampblack-cli own-dark <image.png> <out.png>  write the 1024 px dark icon Use Your Own Icon makes from an image put on the dark plate
   lampblack-cli scan [folder...]              group installed apps by what their icon needs; writes nothing
   lampblack-cli decoys [folder]               write fake apps covering each scan case (default ~/Applications/Lampblack Decoys)
   lampblack-cli update-decoy <App.app> [--new-icon]  replace a decoy like an app update does
@@ -41,6 +44,17 @@ do {
         print("wrote \(args[1])")
     case ("layers", 3...):
         try Layers.write(apps: args.dropFirst(2).map { URL(fileURLWithPath: $0) }, to: URL(fileURLWithPath: args[1]))
+    case ("own-dark", 3):
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[1]) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fail("can't read \(args[1])") }
+        let own = OwnIcon(dark: .init(image: image, onPlate: true), light: nil,
+                          darkPlate: try PlateCapture.capture(), lightPlate: try PlateCapture.capture(dark: false))
+        guard let dark = try own.darkIcon() else { fail("no dark icon") }
+        guard let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: args[2]) as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { fail("can't write \(args[2])") }
+        CGImageDestinationAddImage(out, try dark(1024), nil)
+        guard CGImageDestinationFinalize(out) else { fail("can't write \(args[2])") }
+        print("wrote \(args[2])")
     case ("scan", _):
         let folders = args.count > 1 ? args.dropFirst().map { URL(fileURLWithPath: $0) } : Scanner.defaultFolders
         let results = try Scanner(plate: { try PlateCapture.capture() }).scan(folders: folders)

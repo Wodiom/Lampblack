@@ -4,7 +4,8 @@ import Foundation
 
 /// Writes the pieces the generator works with, one folder per app, so a result can be checked
 /// layer by layer: the light icon, the logo lifted off it, Lampblack's dark icon, and what
-/// macOS shows for the app in Dark today. The system plate goes beside them once.
+/// macOS shows for the app in Dark today, at full size and at the size the Dock asks for.
+/// The system plate goes beside them once.
 enum Layers {
     static func write(apps: [URL], to folder: URL) throws {
         let plate = try PlateCapture.capture()
@@ -20,7 +21,10 @@ enum Layers {
             let name = app.deletingPathExtension().lastPathComponent
             let out = folder.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            try png(systemDark(app), to: out.appendingPathComponent("system-dark.png"))
+            try png(systemDark(app, pixels: 1024), to: out.appendingPathComponent("system-dark.png"))
+            // macOS darkens some icons only below 1024 px (Visual Studio Code), so the
+            // full-size render alone can't say what the Dock shows.
+            try png(systemDark(app, pixels: 256), to: out.appendingPathComponent("dock-dark.png"))
             do {
                 let light = try AppIconSource.originalLightIcon(of: app)
                 try png(light, to: out.appendingPathComponent("light.png"))
@@ -35,11 +39,11 @@ enum Layers {
         }
     }
 
-    private static func systemDark(_ app: URL) -> CGImage {
+    private static func systemDark(_ app: URL, pixels: Int) -> CGImage {
         let icon = NSWorkspace.shared.icon(forFile: app.path)
         var out: CGImage!
         NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
-            var rect = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+            var rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
             out = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         }
         return out
