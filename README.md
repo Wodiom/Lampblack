@@ -63,14 +63,7 @@ Lampblack costs $9, once. Buy it from the link in the app or on the [website](ht
 
 Lampblack does its work on your Mac. See [PRIVACY.md](PRIVACY.md).
 
-## Building
-
-The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
-
-```sh
-xcodegen
-open Lampblack.xcodeproj
-```
+## Source layout
 
 | Folder | Contents |
 |---|---|
