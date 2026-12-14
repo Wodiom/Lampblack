@@ -14,7 +14,7 @@ Dark icons for the Mac apps that don't ship one, for anyone who runs macOS 26 wi
 
 </div>
 
-<p align="center"><img src="https://github.com/user-attachments/assets/2cbe0b07-2c78-4386-b281-c242e6d09fc6" alt="Lampblack listing apps with their current icon next to the dark icon they would get" width="820"></p>
+https://github.com/user-attachments/assets/4e485c49-517d-4aa4-805e-af3d6ae744c5
 
 When you set macOS to dark icons, apps without a dark version stay bright or get a flat automatic tint. Lampblack finds those apps and makes each one a dark icon that looks like the developer drew it: the app's own logo on the same plate macOS uses for its dark icons. When you switch back to light icons, the apps get their own icons back.
 
@@ -43,6 +43,8 @@ Or download [Lampblack.dmg](https://github.com/Wodiom/Lampblack/releases/latest/
 - Reverts one app or all of them.
 - Lets you use your own icon: right-click an app and choose Use Your Own Icon, or drop an image on it.
 - Can take care of newly installed apps on its own. This is off by default.
+
+<p align="center"><img src="https://github.com/user-attachments/assets/2cbe0b07-2c78-4386-b281-c242e6d09fc6" alt="Lampblack listing apps with their current icon next to the dark icon they would get" width="820"></p>
 
 ## How it works
 
