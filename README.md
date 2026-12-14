@@ -1,8 +1,46 @@
+<div align="center">
+
 # Lampblack
 
-Dark icons for the Mac apps that don't ship one.
+Dark icons for the Mac apps that don't ship one, for anyone who runs macOS 26 with the Dark icon style.
+
+<img src="https://wodiom.com/lampblack/assets/lampblack-og.jpg" alt="Lampblack: dark icons for the Mac apps macOS leaves bright" width="760">
+
+**[Download](https://github.com/Wodiom/Lampblack/releases/latest)** · [Website](https://wodiom.com/lampblack/)
+
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple)](https://wodiom.com/lampblack/)
+[![Latest release](https://img.shields.io/github/v/release/Wodiom/Lampblack)](https://github.com/Wodiom/Lampblack/releases/latest)
+[![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue)](LICENSE)
+
+</div>
 
 When you set macOS to dark icons, apps without a dark version stay bright or get a flat automatic tint. Lampblack finds those apps and makes each one a dark icon that looks like the developer drew it: the app's own logo on the same plate macOS uses for its dark icons. When you switch back to light icons, the apps get their own icons back.
+
+## Install
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask magicelk235/magicelklabs/lampblack
+```
+
+Or download [Lampblack.dmg](https://github.com/Wodiom/Lampblack/releases/latest/download/Lampblack.dmg), open it and drag Lampblack into Applications.
+
+## Requirements
+
+- macOS 26 or later, on Apple Silicon or Intel.
+- Full Disk Access. macOS blocks writes to notarized apps without it, even for a privileged helper. Lampblack walks you through granting it on first run.
+- A one-time admin password to install the helper that writes the icons.
+
+## Features
+
+- Lists the apps macOS leaves bright and shows each one's current icon next to the dark icon it would get. Nothing changes until you press Apply.
+- Makes the dark icons on your Mac from each app's light icon, on the plate macOS draws for its own dark icons.
+- Uses the dark icons only in the Dark style. In any other icon style, every app shows its own.
+- Puts an icon back when an app update drops it.
+- Reverts one app or all of them.
+- Lets you use your own icon: right-click an app and choose Use Your Own Icon, or drop an image on it.
+- Can take care of newly installed apps on its own. This is off by default.
 
 ## How it works
 
@@ -10,21 +48,18 @@ When you set macOS to dark icons, apps without a dark version stay bright or get
 - Dark icons are made on your Mac from the app's light icon. The plate is drawn by macOS itself, so it matches your system.
 - Icons are applied as Finder custom icons, the same thing you get by pasting an icon in Get Info. App bundles and their signatures are never changed, and Revert puts back whatever icon the app had before, including an earlier custom icon.
 - Lampblack runs at login and swaps icons when the "Icon & widget style" in Appearance settings changes. It restarts the Dock when an app in the Dock changed. Clear and Tinted styles draw custom icons as they are, so Lampblack steps aside there and lets macOS draw its own.
-- An optional setting handles newly installed apps automatically. It's off by default.
-
-## Requirements
-
-- macOS 26 or later.
-- Full Disk Access. macOS blocks writes to notarized apps without it, even for a privileged helper. Lampblack walks you through granting it on first run.
-- A one-time admin password to install the helper that writes the icons.
 
 ## Pricing
 
-Lampblack costs $9, once. Buy it from the link in the app, then paste the license key from your Polar receipt into Lampblack.
+Lampblack costs $9, once. Buy it from the link in the app or on the [website](https://wodiom.com/lampblack/#pricing), then paste the license key from your Polar receipt into Lampblack. A license covers three Macs.
+
+## Privacy
+
+Lampblack does its work on your Mac. See [PRIVACY.md](PRIVACY.md).
 
 ## Building
 
-The Xcode project is generated from `project.yml`:
+The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
 xcodegen
@@ -37,10 +72,10 @@ open Lampblack.xcodeproj
 | `Helper/` | The privileged helper that writes custom icons |
 | `LampblackKit/` | Scanning, icon rendering and applying, as a Swift package |
 
-## Privacy
+## Feedback
 
-Lampblack does its work on your Mac. See [PRIVACY.md](PRIVACY.md).
+Found a bug or an icon that came out wrong? [Open an issue](https://github.com/Wodiom/Lampblack/issues) or email support@wodiom.com. See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to send a fix.
 
 ## License
 
-Licensed under the PolyForm Shield License 1.0.0. See [LICENSE](LICENSE).
+PolyForm Shield 1.0.0: free to use and modify, but you can't use it to build a competing product. See [LICENSE](LICENSE).
