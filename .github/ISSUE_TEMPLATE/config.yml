@@ -3,6 +3,9 @@ contact_links:
   - name: Lampblack website and FAQ
     url: https://wodiom.com/lampblack/
     about: Requirements, pricing and answers to common questions.
+  - name: Report a security vulnerability
+    url: https://github.com/Wodiom/Lampblack/blob/main/SECURITY.md
+    about: Please report security issues privately by email, not in a public issue.
   - name: Email support
     url: mailto:support@wodiom.com
     about: For license and purchase questions, or anything you'd rather not post in public.

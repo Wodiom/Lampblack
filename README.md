@@ -59,9 +59,9 @@ Or download [Lampblack.dmg](https://github.com/Wodiom/Lampblack/releases/latest/
 
 Lampblack costs $9, once. Buy it from the link in the app or on the [website](https://wodiom.com/lampblack/#pricing), then paste the license key from your Polar receipt into Lampblack. A license covers three Macs.
 
-## Privacy
+## Privacy and security
 
-Lampblack does its work on your Mac. See [PRIVACY.md](PRIVACY.md).
+Lampblack does its work on your Mac. See [PRIVACY.md](PRIVACY.md). To report a security vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Source layout
 
