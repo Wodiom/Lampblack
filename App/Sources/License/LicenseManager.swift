@@ -15,6 +15,20 @@ final class LicenseManager {
     nonisolated static let offlineGrace: TimeInterval = 30 * 86_400
     nonisolated static let checkoutURL = URL(string: "https://buy.polar.sh/polar_cl_th4kDJJIfZ661RC6SSHvNZRziZE95NQiOhc260Z0vv6")!
 
+    /// The checkout link the Buy button opens, tagged so the order's metadata in Polar says it
+    /// came from the app, and from which version.
+    nonisolated static var buyURL: URL {
+        guard var components = URLComponents(url: checkoutURL, resolvingAgainstBaseURL: false) else { return checkoutURL }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        components.queryItems = [
+            URLQueryItem(name: "utm_source", value: "lampblack-app"),
+            URLQueryItem(name: "utm_medium", value: "app"),
+            URLQueryItem(name: "utm_campaign", value: "welcome"),
+            URLQueryItem(name: "utm_term", value: "app-\(version)"),
+        ]
+        return components.url ?? checkoutURL
+    }
+
     enum VerifyError: Error, Equatable {
         /// Polar has never heard of the key, or of this Mac's activation.
         case unknown

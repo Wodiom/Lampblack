@@ -74,7 +74,7 @@ struct WelcomeView: View {
         }
         Spacer()
         HStack(spacing: 12) {
-            Button("Buy for $9") { NSWorkspace.shared.open(LicenseManager.checkoutURL) }
+            Button("Buy for $9") { NSWorkspace.shared.open(LicenseManager.buyURL) }
                 .controlSize(.extraLarge)
             Button("Activate", action: activate)
                 .buttonStyle(.borderedProminent)
