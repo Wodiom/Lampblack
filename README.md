@@ -6,9 +6,9 @@ Dark icons for the Mac apps that don't ship one, for anyone who runs macOS 26 wi
 
 <img src="https://wodiom.com/lampblack/assets/lampblack-og.jpg" alt="Lampblack: dark icons for the Mac apps macOS leaves bright" width="760">
 
-**[Download](https://github.com/Wodiom/Lampblack/releases/latest)** · [Website](https://wodiom.com/lampblack/)
+**[Download](https://github.com/Wodiom/Lampblack/releases/latest)** · [Website](https://wodiom.com/lampblack/?utm_source=github&utm_medium=readme&utm_campaign=lampblack)
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple)](https://wodiom.com/lampblack/)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple)](https://wodiom.com/lampblack/?utm_source=github&utm_medium=readme&utm_campaign=lampblack)
 [![Latest release](https://img.shields.io/github/v/release/Wodiom/Lampblack)](https://github.com/Wodiom/Lampblack/releases/latest)
 [![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-blue)](LICENSE)
 
@@ -57,7 +57,7 @@ Or download [Lampblack.dmg](https://github.com/Wodiom/Lampblack/releases/latest/
 
 ## Pricing
 
-Lampblack costs $9, once. Buy it from the link in the app or on the [website](https://wodiom.com/lampblack/#pricing), then paste the license key from your Polar receipt into Lampblack. A license covers three Macs.
+Lampblack costs $9, once. Buy it from the link in the app or on the [website](https://wodiom.com/lampblack/?utm_source=github&utm_medium=readme&utm_campaign=lampblack#pricing), then paste the license key from your Polar receipt into Lampblack. A license covers three Macs.
 
 ## Privacy and security
 
