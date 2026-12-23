@@ -36,6 +36,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            MoreFromWodiomSection()
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
