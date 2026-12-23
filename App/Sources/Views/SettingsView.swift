@@ -41,8 +41,8 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 8, for: .scrollContent)
-        .scrollDisabled(true)
         .frame(width: 460)
+        .frame(maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
         .confirmationDialog("Revert all icons?", isPresented: $confirmRevert) {
             Button("Revert All", role: .destructive) { Task { await model.revertAll() } }
