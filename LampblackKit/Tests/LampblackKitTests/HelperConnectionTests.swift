@@ -22,7 +22,8 @@ import Testing
 
         try await client.apply(app: app.url, icns: IcnsBuilder.build(light: red, dark: red))
         #expect(CustomIconWriter.isLampblackIcon(app.url))
-        #expect(try await client.status() == [HelperRecord(path: app.url.path, state: .applied)])
+        let icon = try #require(service.records.first?.icon)
+        #expect(try await client.status() == [HelperRecord(path: app.url.path, state: .applied, icon: icon)])
 
         try await client.revert(app: app.url)
         #expect(!CustomIconWriter.hasCustomIcon(app.url))

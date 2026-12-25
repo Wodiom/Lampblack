@@ -40,6 +40,12 @@ public final class IconService: @unchecked Sendable {
         self.allowedFolders = allowedFolders.map { $0.resolvingSymlinksInPath().path }
     }
 
+    /// Where the helper keeps its state. Everyone can read it; only the helper writes there.
+    public static let stateFolder = URL(fileURLWithPath: "/Library/Application Support/Lampblack")
+
+    /// The applied icons, named by `AppRecord.icon`.
+    static func iconsFolder(in stateFolder: URL) -> URL { stateFolder.appendingPathComponent("icons") }
+
     /// `/Applications` and every user's `~/Applications`.
     public static var systemFolders: [URL] {
         let users = (try? FileManager.default.contentsOfDirectory(atPath: "/Users")) ?? []

@@ -42,6 +42,7 @@ Or download [Lampblack.dmg](https://github.com/Wodiom/Lampblack/releases/latest/
 - Puts an icon back when an app update drops it.
 - Reverts one app or all of them.
 - Lets you use your own icon: right-click an app and choose Use Your Own Icon, or drop an image on it.
+- Makes a before and after picture of your Dock to share. You pick which apps are in it.
 - Can take care of newly installed apps on its own. This is off by default.
 
 <p align="center"><img src="https://github.com/user-attachments/assets/2cbe0b07-2c78-4386-b281-c242e6d09fc6" alt="Lampblack listing apps with their current icon next to the dark icon they would get" width="820"></p>

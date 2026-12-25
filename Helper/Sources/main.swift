@@ -8,7 +8,7 @@ import Foundation
 let folders = IconService.systemFolders.filter { FileManager.default.fileExists(atPath: $0.path) }
 let service: IconService
 do {
-    service = try IconService(stateFolder: URL(fileURLWithPath: "/Library/Application Support/Lampblack"), allowedFolders: folders)
+    service = try IconService(stateFolder: IconService.stateFolder, allowedFolders: folders)
 } catch {
     FileHandle.standardError.write(Data("lampblack-helper: can't open its state: \(error)\n".utf8))
     exit(1)

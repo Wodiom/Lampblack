@@ -48,6 +48,7 @@ struct MainView: View {
 
 struct AppGrid: View {
     @Environment(AppModel.self) private var model
+    @State private var sharing = false
     let group: AppGroup
 
     var body: some View {
@@ -67,9 +68,16 @@ struct AppGrid: View {
                     .padding(20)
                 }
             }
-            if group == .ready, !items.isEmpty { applyBar }
+            if !items.isEmpty {
+                switch group {
+                case .ready: applyBar
+                case .applied: shareBar
+                case .custom, .alreadyDark: EmptyView()
+                }
+            }
         }
         .disabled(model.working)
+        .sheet(isPresented: $sharing) { ShareDockSheet() }
     }
 
     private var emptyTitle: String {
@@ -83,8 +91,7 @@ struct AppGrid: View {
 
     private var applyBar: some View {
         let count = model.selectedCount
-        return HStack {
-            Spacer()
+        return bar {
             if model.working { ProgressView().controlSize(.small) }
             Button(count == 1 ? "Apply to 1 App" : "Apply to \(count) Apps") {
                 Task { await model.applySelected() }
@@ -92,8 +99,19 @@ struct AppGrid: View {
             .buttonStyle(.borderedProminent)
             .tint(count == 0 ? .gray : .accentColor)
             .disabled(count == 0)
-            .controlSize(.large)
         }
+    }
+
+    private var shareBar: some View {
+        bar { Button("Share Your Dock…") { sharing = true } }
+    }
+
+    private func bar(@ViewBuilder content: () -> some View) -> some View {
+        HStack {
+            Spacer()
+            content()
+        }
+        .controlSize(.large)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .overlay(alignment: .top) { Divider() }

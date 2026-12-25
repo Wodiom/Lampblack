@@ -21,16 +21,20 @@ public enum DockRefresher {
     @MainActor
     public static func showsAny(of paths: [String]) -> Bool {
         let wanted = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        let running = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { $0.bundleURL?.standardizedFileURL.path }
+        return !wanted.isDisjoint(with: keptApps + running)
+    }
+
+    /// Paths of the apps kept in the Dock, in its order.
+    public static var keptApps: [String] {
         let tiles = UserDefaults(suiteName: "com.apple.dock")?.array(forKey: "persistent-apps") as? [[String: Any]] ?? []
-        let kept = tiles.compactMap { tile -> String? in
+        return tiles.compactMap { tile in
             guard let data = tile["tile-data"] as? [String: Any], let file = data["file-data"] as? [String: Any],
                   let string = file["_CFURLString"] as? String, let url = URL(string: string) else { return nil }
             return url.standardizedFileURL.path
         }
-        let running = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular }
-            .compactMap { $0.bundleURL?.standardizedFileURL.path }
-        return !wanted.isDisjoint(with: kept + running)
     }
 
     /// `getconf DARWIN_USER_CACHE_DIR`.

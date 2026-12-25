@@ -444,6 +444,14 @@ final class AppModel {
         }.value
     }
 
+    /// What Share Your Dock draws: every app Lampblack turned dark, and Lampblack's own dark icon.
+    func dockShareApps() async -> (apps: [DockShareApp], badge: CGImage?) {
+        let records = (try? await client.status()) ?? []
+        return await Task.detached(priority: .userInitiated) {
+            (DockShare.apps(records, dock: DockRefresher.keptApps), SystemDarkening.darkIcon(of: Bundle.main.bundleURL))
+        }.value
+    }
+
     /// Records a failure on the app; returns false when the batch should stop: the helper is
     /// unreachable, or Full Disk Access was turned off (the window goes back to asking for it).
     private func note(_ error: Error, for item: AppItem) -> Bool {

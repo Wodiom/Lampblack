@@ -41,12 +41,12 @@ final class StateStore {
 
     private var stateFile: URL { folder.appendingPathComponent("state.json") }
     private var appearanceFile: URL { folder.appendingPathComponent("appearance") }
-    private var icons: URL { folder.appendingPathComponent("icons") }
+    private var icons: URL { IconService.iconsFolder(in: folder) }
     private var previous: URL { folder.appendingPathComponent("previous") }
 
     init(folder: URL) throws {
         let fm = FileManager.default
-        for dir in [folder, folder.appendingPathComponent("icons"), folder.appendingPathComponent("previous")] {
+        for dir in [folder, IconService.iconsFolder(in: folder), folder.appendingPathComponent("previous")] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
         }
         let file = folder.appendingPathComponent("state.json")

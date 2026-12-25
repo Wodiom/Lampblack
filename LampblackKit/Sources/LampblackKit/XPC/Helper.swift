@@ -37,11 +37,15 @@ public struct HelperRecord: Codable, Equatable, Sendable {
     public let path: String
     public let state: AppRecord.State
     public let own: AppRecord.Own?
+    /// Name of the applied icns in `IconService.iconsFolder`. nil from a helper older than the app, which
+    /// keeps running for a moment after an update.
+    public let icon: String?
 
-    public init(path: String, state: AppRecord.State, own: AppRecord.Own? = nil) {
+    public init(path: String, state: AppRecord.State, own: AppRecord.Own? = nil, icon: String? = nil) {
         self.path = path
         self.state = state
         self.own = own
+        self.icon = icon
     }
 }
 
@@ -81,7 +85,7 @@ public final class HelperListener: NSObject, NSXPCListenerDelegate, @unchecked S
         }
 
         func status(reply: @escaping @Sendable (Data) -> Void) {
-            let records = service.records.map { HelperRecord(path: $0.path, state: $0.state, own: $0.own) }
+            let records = service.records.map { HelperRecord(path: $0.path, state: $0.state, own: $0.own, icon: $0.icon) }
             reply((try? JSONEncoder().encode(records)) ?? Data("[]".utf8))
         }
 
