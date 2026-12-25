@@ -1,0 +1,74 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "shortDescription" : "Tells an app icon's logo from its background.",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 1 × 256 × 256)",
+        "shortDescription" : "",
+        "shape" : "[1, 1, 256, 256]",
+        "name" : "logo",
+        "type" : "MultiArray"
+      }
+    ],
+    "storagePrecision" : "Mixed (Float32, Int8)",
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 9,
+    "mlProgramOperationTypeHistogram" : {
+      "Ios18.linear" : 1,
+      "PixelShuffle" : 1,
+      "Ios18.conv" : 36,
+      "Ios18.expandDims" : 2,
+      "Ios18.relu" : 24,
+      "Ios18.concat" : 6,
+      "Ios18.maxPool" : 5,
+      "Ios18.add" : 13,
+      "Ios18.sigmoid" : 1,
+      "UpsampleNearestNeighbor" : 5,
+      "Ios16.reduceMean" : 1,
+      "Ios16.pixelUnshuffle" : 1,
+      "Ios18.constexprBlockwiseShiftScale" : 35
+    },
+    "computePrecision" : "Mixed (Float32, Int32, UInt32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "15.0",
+      "tvOS" : "18.0",
+      "visionOS" : "2.0",
+      "watchOS" : "11.0",
+      "iOS" : "18.0",
+      "macCatalyst" : "18.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "inputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 4 × 256 × 256)",
+        "shortDescription" : "",
+        "shape" : "[1, 4, 256, 256]",
+        "name" : "icon",
+        "type" : "MultiArray"
+      }
+    ],
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.conversion_date" : "2026-12-22",
+      "com.github.apple.coremltools.source" : "torch==2.7.0",
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.source_dialect" : "TorchScript"
+    },
+    "generatedClassName" : "LogoModel",
+    "method" : "predict"
+  }
+]

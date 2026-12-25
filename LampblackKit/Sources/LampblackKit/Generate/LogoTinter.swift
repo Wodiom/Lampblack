@@ -13,30 +13,41 @@ enum LogoTinter {
     /// Logo pixels with less chroma (max - min channel) than this are grey or white, and take the
     /// background colour. Chroma rather than HSL saturation, which jumps to 1 for any off-white.
     static let greyChroma: Float = 0.15
+    /// ...and share that may be coloured details: more, and the logo has its own colours to keep.
+    static let maxColouredShare: Float = 0.1
     /// A grey pixel counts as white from this lightness up.
     static let whiteLightness: Float = 0.75
     /// How far a pixel may stray from the line between the background and white and still count as
     /// white washed with the background: the logo's anti-aliased rim, or a pale gradient (Discord).
     static let washResidual: Float = 0.08
+    /// The background's own hue may stray further: lettering a shade off the background's colour
+    /// would vanish into a logo that takes that colour.
+    static let sameHue: Float = 0.06
+    static let sameHueResidual: Float = 0.3
     /// Share of the logo (by coverage) that has to be white before it is tinted.
     static let whiteShareToTint: Float = 0.8
+    /// Logo pixels more than this much background (0 background, 1 white) are the background's
+    /// colour used inside the logo, such as blue lettering on a white page. The logo takes that
+    /// colour itself, so they darken to stay readable.
+    static let washedOut: Float = 0.6
     /// A grey pixel counts as black up to this lightness.
     static let blackLightness: Float = 0.3
     /// Backgrounds with less colour than this (white, grey, black) leave the logo white.
     static let minBackgroundSaturation: Float = 0.3
     /// Very dark backgrounds already look like the dark plate; very pale ones have too little colour.
     static let backgroundLightness: ClosedRange<Float> = 0.2...0.9
-    /// The background is read this far in from the plate's box, where `GradientModel` was fitted.
+    /// The background is read this far in from the plate's box, clear of its rim.
     static let backgroundInset: CGFloat = 0.06
 
-    static func tint(_ logo: inout Bitmap, background: GradientModel, plateMask: Bitmap, plateLuminance: Float) {
+    static func tint(_ logo: inout Bitmap, background: ColourField, plateMask: Bitmap, plateLuminance: Float) {
         guard let plateBox = plateMask.opaqueBounds(), let logoBox = logo.opaqueBounds() else { return }
         let source = plateBox.insetBy(dx: plateBox.width * backgroundInset, dy: plateBox.height * backgroundInset)
         guard isColoured(background, in: source) else { return }
         let brightest: Float
         if let white = whiteLevel(logo, background: background) {
             brightest = white
-        } else if share(of: logo, background: background, where: isBlack) >= whiteShareToTint {
+        } else if share(of: logo, background: background, where: isBlack) >= whiteShareToTint,
+                  !ContrastFixer.hasDarkPanel(logo, plateLuminance: plateLuminance) {
             brightest = 0
         } else {
             return
@@ -48,7 +59,7 @@ enum LogoTinter {
                 let shade: Float
                 if brightest > 0 {
                     guard let tone = tone(c, on: behind) else { continue }
-                    shade = tone.washed ? 1 : min(1, tone.lightness / brightest)
+                    shade = tone.washed ? max(0.1, min(1, tone.lightness / washedOut)) : min(1, tone.lightness / brightest)
                 } else {
                     // A black logo takes the colour whole: its black and the rims where it meets the background.
                     guard isBlack(c, on: behind) else { continue }
@@ -63,20 +74,22 @@ enum LogoTinter {
     }
 
     /// A logo pixel that takes the background colour: grey (with its lightness, kept as shading),
-    /// or white washed with `background`, the background colour where the pixel sits. Nil for
-    /// coloured details.
+    /// or white washed with `background`, the background colour where the pixel sits (with how
+    /// white it is). Nil for coloured details.
     static func tone(_ c: SIMD3<Float>, on background: SIMD3<Float>) -> (lightness: Float, washed: Bool)? {
         let lightness = (c.max() + c.min()) / 2
         if c.max() - c.min() < greyChroma { return (lightness, false) }
         let p = simd_clamp(background, .zero, .one), toWhite = SIMD3<Float>(repeating: 1) - p
         let t = simd_dot(c - p, toWhite) / max(simd_dot(toWhite, toWhite), 1e-6)
-        guard t >= 0, abs(c - (p + toWhite * min(t, 1))).max() < washResidual else { return nil }
-        return (lightness, true)
+        let hueGap = abs(ContrastFixer.hsl(c).0 - ContrastFixer.hsl(p).0)
+        let allowed = min(hueGap, 1 - hueGap) < sameHue ? sameHueResidual : washResidual
+        guard abs(c - (p + toWhite * min(max(t, 0), 1))).max() < allowed else { return nil }
+        return (min(max(t, 0), 1), true)
     }
 
-    /// A grey pixel is white from `whiteLightness` up; a washed one always is.
+    /// A grey pixel is white from `whiteLightness` up, a washed one while more white than background.
     static func isWhite(_ tone: (lightness: Float, washed: Bool)) -> Bool {
-        tone.washed || tone.lightness >= whiteLightness
+        tone.lightness >= (tone.washed ? washedOut : whiteLightness)
     }
 
     /// Black or dark grey, or black washed with `background` (on the line between them): the
@@ -89,7 +102,7 @@ enum LogoTinter {
     }
 
     /// Share of the logo, by coverage, whose pixels pass `test`.
-    static func share(of logo: Bitmap, background: GradientModel, where test: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Float {
+    static func share(of logo: Bitmap, background: ColourField, where test: (SIMD3<Float>, SIMD3<Float>) -> Bool) -> Float {
         var total: Float = 0, passing: Float = 0
         for y in stride(from: 0, to: logo.height, by: 2) {
             for x in stride(from: 0, to: logo.width, by: 2) {
@@ -102,33 +115,36 @@ enum LogoTinter {
         return total > 0 ? passing / total : 0
     }
 
-    /// Mostly one saturated, mid-light colour across the plate.
-    static func isColoured(_ background: GradientModel, in box: CGRect) -> Bool {
-        var saturation: Float = 0, lightness: Float = 0, count: Float = 0
+    /// Mostly one saturated, mid-light colour across the plate. One that is part grey is two
+    /// colours, which would show as a smear across the logo.
+    static func isColoured(_ background: ColourField, in box: CGRect) -> Bool {
+        var saturation: Float = 0, lightness: Float = 0, count: Float = 0, grey: Float = 0
         for i in 0...4 {
             for j in 0...4 {
                 let x = Int(box.minX + box.width * CGFloat(i) / 4), y = Int(box.minY + box.height * CGFloat(j) / 4)
                 let (_, s, l) = ContrastFixer.hsl(simd_clamp(background.color(x, y), .zero, .one))
                 saturation += s; lightness += l; count += 1
+                if s < minBackgroundSaturation / 2 { grey += 1 }
             }
         }
-        return saturation / count >= minBackgroundSaturation && backgroundLightness.contains(lightness / count)
+        return grey / count < 0.2 && saturation / count >= minBackgroundSaturation && backgroundLightness.contains(lightness / count)
     }
 
     /// The lightness of the logo's white, or nil when too little of the logo is white.
-    static func whiteLevel(_ logo: Bitmap, background: GradientModel) -> Float? {
-        var total: Float = 0, white: Float = 0, brightest: Float = 0
+    static func whiteLevel(_ logo: Bitmap, background: ColourField) -> Float? {
+        var total: Float = 0, white: Float = 0, coloured: Float = 0, brightest: Float = 0
         for y in stride(from: 0, to: logo.height, by: 2) {
             for x in stride(from: 0, to: logo.width, by: 2) {
                 let a = logo.alpha(x, y)
                 guard a > 0 else { continue }
                 total += a
-                guard let tone = tone(logo.rgb(x, y), on: background.color(x, y)), isWhite(tone) else { continue }
+                guard let tone = tone(logo.rgb(x, y), on: background.color(x, y)) else { coloured += a; continue }
+                guard isWhite(tone) else { continue }
                 white += a
                 if a > 0.5, !tone.washed { brightest = max(brightest, tone.lightness) }
             }
         }
-        guard total > 0, white / total >= whiteShareToTint else { return nil }
+        guard total > 0, white / total >= whiteShareToTint, coloured / total <= maxColouredShare else { return nil }
         // A logo that is all pale gradient has no grey to measure; its white is white.
         return brightest > 0 ? brightest : 1
     }

@@ -129,17 +129,83 @@ func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> Pixel {
         }
     }
 
-    @Test func squareArtWithoutRoundedCornersIsTreatedAsAShape() throws {
-        // Pixel-art style: a hard-cornered square filling the canvas, no squircle plate.
+    /// Icons that fill the canvas edge to edge have a background too: it goes, instead of the whole
+    /// square being shrunk onto the dark plate.
+    @Test func fullBleedSquareLosesItsBackground() throws {
         let light = SyntheticIcon.make(plate: nil) { ctx in
             ctx.setFillColor(SyntheticIcon.white)
-            ctx.fill(CGRect(x: 60, y: 60, width: 904, height: 904))
-            SyntheticIcon.disc(ctx, SyntheticIcon.red, radius: 150)
+            ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+            SyntheticIcon.disc(ctx, SyntheticIcon.red, radius: 250)
         }
-        let out = try #require(try generator.generate(light: light).image(pixels: 512))
-        // The white square is kept as part of the shape, scaled into the plate.
-        let c = pixel(out, 256, 120)
-        #expect(c.luminance > 0.8)
+        let dark = try generator.generate(light: light)
+        let out = try #require(dark.image(pixels: 1024))
+        let c = pixel(out, 512, 512)
+        #expect(c.r > 0.8 && c.g < 0.2, "\(c)")
+        #expect(try isSystemPlate(out, 512, 180))
+        #expect(try isSystemPlate(out, 180, 512))
+        #expect(dark.needsReview == nil)
+    }
+
+    /// Like the white hand in AdBlock's red sign: the background's colour closed in by a badge is
+    /// drawn on it, all of it or none, never cut to pieces.
+    @Test func whiteSignInABadgeOnWhiteIsNotCutUp() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            SyntheticIcon.disc(ctx, SyntheticIcon.red, radius: 300)
+            ctx.setFillColor(SyntheticIcon.white)
+            ctx.fill(CGRect(x: 392, y: 480, width: 240, height: 64))
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        let bar = [420, 512, 600].map { pixel(out, $0, 512).luminance }
+        #expect(bar.max()! - bar.min()! < 0.05, "\(bar)")
+        #expect(pixel(out, 512, 330).r > 0.8)
+    }
+
+    /// Like Sudoku's digits: the black part beside a blue one has nothing but the plate to read
+    /// against, so it turns light while the blue keeps its colour.
+    @Test func blackPartBesideAColouredOneTurnsLight() throws {
+        let light = SyntheticIcon.make(plate: SyntheticIcon.white) { ctx in
+            ctx.setFillColor(SyntheticIcon.black)
+            ctx.fill(CGRect(x: 300, y: 380, width: 150, height: 264))
+            ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.5, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: 574, y: 380, width: 150, height: 264))
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        #expect(pixel(out, 375, 512).luminance > 0.7)
+        let blue = pixel(out, 649, 512)
+        #expect(blue.b > 0.9 && blue.r < 0.25, "\(blue)")
+    }
+
+    /// Like NoteGlow: a black panel nearly as big as the plate, with a white letter on it, is what
+    /// the letter reads against. It stays dark rather than turning into a bright tile.
+    @Test func bigDarkPanelStaysDark() throws {
+        let green = CGColor(srgbRed: 0.55, green: 0.78, blue: 0.55, alpha: 1)
+        let light = SyntheticIcon.make(plate: green) { ctx in
+            ctx.setFillColor(SyntheticIcon.black)
+            ctx.addPath(CGPath(roundedRect: SyntheticIcon.plateRect.insetBy(dx: 70, dy: 70), cornerWidth: 130, cornerHeight: 130, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(SyntheticIcon.white)
+            ctx.fill(CGRect(x: 420, y: 340, width: 184, height: 344))
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        #expect(pixel(out, 512, 512).luminance > 0.8)
+        #expect(pixel(out, 300, 512).luminance < 0.15, "\(pixel(out, 300, 512))")
+    }
+
+    /// Like MBL's rocket: both colours of a two-tone plate are background, so no piece of the
+    /// second one is left beside the logo.
+    @Test func twoToneBackgroundLeavesNoPieces() throws {
+        let light = SyntheticIcon.make(plate: CGColor(srgbRed: 0.25, green: 0.2, blue: 0.26, alpha: 1)) { ctx in
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: SyntheticIcon.plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil))
+            ctx.clip()
+            ctx.setFillColor(SyntheticIcon.red)
+            ctx.fillEllipse(in: CGRect(x: -100, y: -100, width: 800, height: 800))
+            ctx.restoreGState()
+            SyntheticIcon.disc(ctx, SyntheticIcon.white, radius: 170)
+        }
+        let out = try #require(try generator.generate(light: light).image(pixels: 1024))
+        #expect(pixel(out, 512, 512).luminance > 0.8)
+        for (x, y) in [(200, 800), (300, 600), (600, 850), (330, 450), (800, 250)] { #expect(try isSystemPlate(out, x, y), "at \(x),\(y)") }
     }
 
     @Test func curvedGradientPlateLeavesNoTraces() throws {

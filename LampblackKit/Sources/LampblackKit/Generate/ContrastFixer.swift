@@ -1,79 +1,220 @@
 import Foundation
 import simd
 
-/// Lightens a logo that would disappear on the dark plate.
+/// Lightens the parts of a logo that would disappear on the dark plate.
 ///
-/// Only acts when most of the logo is too dark: a black glyph has nothing else to read against,
-/// but dark shading inside a lighter logo reads against the logo itself and is left alone.
-/// Black and grey turn light; coloured parts are all raised by the same amount, so they keep
-/// their hue and their shading instead of flattening into one tone.
+/// Decided part by part: a black digit standing on the plate turns light even when the digit
+/// beside it is blue, while black eyes in a yellow face stay black, since the face is what they
+/// read against. Black and grey flip to their light counterpart, along with whatever is drawn
+/// inside them; dark coloured parts are raised by one amount each, so they keep their hue and
+/// shading.
 enum ContrastFixer {
     /// WCAG contrast ratio a logo colour needs against the plate.
     static let minContrast: Float = 3
+    /// ...and that dark coloured parts are raised to: colour reads as dimmer than grey.
+    static let raisedContrast: Float = 4
+    /// A part with less contrast than this needs help.
+    static let darkContrast: Float = 2.2
     /// A colour counts as grey/black, and is flipped to its light counterpart, only when both
     /// its HSL saturation and the spread between its channels are below these. HSL saturation
     /// alone runs low for dull mid-tones, so a dull brown outline would be taken for grey;
     /// spread alone runs low for any very dark colour, so a near-black purple would.
-    static let greySaturation: Float = 0.15
+    static let greySaturation: Float = 0.25
     static let greyChroma: Float = 0.08
-    /// Share of the logo (by coverage) that has to be too dark before anything is changed.
-    static let darkShareToFix: Float = 0.8
-    /// A logo with at least this share of coloured pixels (by coverage) has coloured parts its
-    /// black ones sit beside.
-    static let colouredShareToMatch: Float = 0.25
-    /// The lightest black flips to when it sits beside coloured parts: white would outshine them.
-    static let greyBesideColour: Float = 0.72
+    /// Share of a dark part's edge that has to face the plate, rather than the rest of the logo.
+    /// The black outline of a coloured drawing faces the plate with little more than half.
+    static let facingPlate: Float = 0.62
+    /// A big solid dark part with something coloured on it (a red dot on a black disc) is a
+    /// backdrop: the plate takes over that job and the part stays dark. It fills this much of its
+    /// own box, this much of the grid, and what it holds is at least this large next to it.
+    static let backdropSolidity: Float = 0.6
+    static let backdropSize: Float = 0.05
+    /// With only white or grey on it, it has to be a panel nearly as big as the plate; a smaller one
+    /// (a black button with a white cross) or an oblong one (a clipboard) is the logo itself.
+    static let panelSize: Float = 0.25
+    /// Dark areas closer in colour than this are one dark shape to the eye.
+    static let sameDark: Float = 0.15
+    static let readableInside: Float = 0.04
+    /// An area with this much edge for its size is only a line two or three cells wide.
+    static let rimThinness: Float = 0.7
+    /// Parts work on this grid.
+    static let side = 256
+    /// A logo with this little that reads on the plate is dark as a whole.
+    static let wholeLogoDark: Float = 0.8
+
+    static func hasDarkPanel(_ logo: Bitmap, plateLuminance: Float) -> Bool {
+        let small = LogoExtractor.crop(logo, to: CGRect(x: 0, y: 0, width: logo.width, height: logo.height), pixels: side)
+        return Parts(small, plateLuminance: plateLuminance).hasPanel
+    }
 
     static func fix(_ logo: inout Bitmap, plateLuminance: Float) {
-        guard darkShare(logo, plateLuminance: plateLuminance) >= darkShareToFix else { return }
-        let (lift, colouredShare) = colourLift(logo, plateLuminance: plateLuminance)
-        let greyCeiling: Float = colouredShare >= colouredShareToMatch ? greyBesideColour : 1
-        // Beside coloured parts every grey darker than the flipped tone joins it, so a lighter
-        // rim drawn on a black part doesn't turn into a dark line inside it.
-        let keepGreyFrom: Float = greyCeiling < 1 ? greyCeiling : 0
-        for y in 0..<logo.height {
-            for x in 0..<logo.width where logo.alpha(x, y) > 0 {
+        // Only a dark plate swallows dark logos.
+        guard plateLuminance < 0.1, let box = logo.opaqueBounds(threshold: 0.1) else { return }
+        let small = LogoExtractor.crop(logo, to: CGRect(x: 0, y: 0, width: logo.width, height: logo.height), pixels: side)
+        let parts = Parts(small, plateLuminance: plateLuminance)
+        guard parts.kinds.contains(where: { $0 != .fine }) else { return }
+
+        var flip = [Float](repeating: 0, count: side * side), lift = flip
+        for i in parts.label.indices {
+            let part = parts.label[i]
+            guard part >= 0 else { continue }
+            flip[i] = parts.kinds[part] == .flip ? 1 : 0
+            lift[i] = parts.lifts[part]
+        }
+        // The change reaches the part's anti-aliased rim, which is too faint to belong to a part.
+        let reachFlip = spread(flip, into: parts.label), reachLift = spread(lift, into: parts.label)
+        let scale = Float(side) / Float(logo.width)
+        for y in Int(box.minY)..<Int(box.maxY) {
+            for x in Int(box.minX)..<Int(box.maxX) where logo.alpha(x, y) > 0 {
+                let u = (Float(x) + 0.5) * scale - 0.5, v = (Float(y) + 0.5) * scale - 0.5
+                let f = Grid.sample(reachFlip, side: side, u, v), l = Grid.sample(reachLift, side: side, u, v)
+                guard f > 0 || l > 0 else { continue }
                 let c = logo.rgb(x, y)
-                if isGrey(c) {
-                    if contrast(luminance(c), plateLuminance) >= minContrast, hsl(c).2 >= keepGreyFrom { continue }
-                    logo.set(x, y, lighten(c, plateLuminance: plateLuminance, greyCeiling: greyCeiling), logo.alpha(x, y))
-                } else if lift > 0 {
-                    logo.set(x, y, raised(c, by: lift), logo.alpha(x, y))
-                }
+                let changed = isGrey(c) || l == 0 ? c + (flipped(c) - c) * smoothstep(0.2, 0.8, f) : raised(c, by: l)
+                logo.set(x, y, changed, logo.alpha(x, y))
             }
         }
     }
 
-    /// How far every coloured pixel is raised: enough for the lighter quarter of the coloured
-    /// parts (by coverage) to read on the plate. A flat colour is raised until all of it reads;
-    /// a shaded one stays close to how it was drawn, its darker tones reading against the
-    /// lighter ones around them. Also returns the coloured parts' share of the logo.
-    static func colourLift(_ logo: Bitmap, plateLuminance: Float) -> (lift: Float, share: Float) {
-        var needed: [(lift: Float, weight: Float)] = []
-        var total: Float = 0
-        for y in stride(from: 0, to: logo.height, by: 2) {
-            for x in stride(from: 0, to: logo.width, by: 2) {
-                let a = logo.alpha(x, y), c = logo.rgb(x, y)
-                guard a > 0 else { continue }
-                total += a
-                guard !isGrey(c) else { continue }
-                needed.append((liftToRead(c, plateLuminance: plateLuminance), a))
+    /// The logo cut into touching areas of one kind: dark grey, dark coloured, and the rest.
+    struct Parts {
+        enum Kind { case fine, flip, lift }
+        /// The part each cell belongs to, -1 for the plate.
+        var label: [Int]
+        var kinds: [Kind] = []
+        var lifts: [Float] = []
+        /// A dark panel nearly as big as the plate carries the logo.
+        var hasPanel = false
+
+        init(_ logo: Bitmap, plateLuminance: Float) {
+            let n = ContrastFixer.side
+            label = [Int](repeating: -1, count: n * n)
+            // 0 plate, 1 dark grey, 2 dark coloured, 3 light grey, 4 light coloured.
+            let group: [UInt8] = (0..<n * n).map { i in
+                guard logo.data[i * 4 + 3] > 0.4 else { return 0 }
+                let c = logo.rgb(i % n, i / n), dark = contrast(luminance(c), plateLuminance) < darkContrast
+                return isGrey(c) ? (dark ? 1 : 3) : (dark ? 2 : 4)
+            }
+            var groups: [UInt8] = [], areas: [Int] = [], boxes: [Int] = [], edges: [Int] = [], facing: [Float] = [], needs: [[Float]] = []
+            var borders: [[Int: Int]] = [], touching: [(part: Int, cell: Int)] = [], squareness: [Float] = []
+            for start in 0..<n * n where group[start] != 0 && label[start] < 0 {
+                let id = groups.count, g = group[start]
+                var stack = [start], area = 0, plate = 0, edge = 0, needed: [Float] = [], border: [Int: Int] = [:]
+                var minX = n, maxX = 0, minY = n, maxY = 0
+                label[start] = id
+                while let i = stack.popLast() {
+                    area += 1
+                    if g == 2 { needed.append(liftToRead(logo.rgb(i % n, i / n), plateLuminance: plateLuminance)) }
+                    let x = i % n, y = i / n
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                    for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                        guard nx >= 0, ny >= 0, nx < n, ny < n else { edge += 1; plate += 1; continue }
+                        let j = ny * n + nx
+                        if group[j] == g {
+                            if label[j] < 0 { label[j] = id; stack.append(j) }
+                        } else {
+                            edge += 1
+                            if group[j] == 0 { plate += 1 } else { border[j, default: 0] += 1 }
+                            if g < 3, group[j] == 1 || group[j] == 2,
+                               abs(logo.rgb(nx, ny) - logo.rgb(x, y)).max() < sameDark { edge -= 1; border[j, default: 0] -= 1; touching.append((id, j)) }
+                        }
+                    }
+                }
+                groups.append(g); areas.append(area); boxes.append((maxX - minX + 1) * (maxY - minY + 1)); edges.append(edge)
+                squareness.append(Float(min(maxX - minX, maxY - minY) + 1) / Float(max(maxX - minX, maxY - minY) + 1)); needs.append(needed); borders.append(border)
+                facing.append(edge > 0 ? Float(plate) / Float(edge) : 1)
+            }
+            kinds = [Kind](repeating: .fine, count: groups.count)
+            lifts = [Float](repeating: 0, count: groups.count)
+            let total = areas.reduce(0, +), dark = groups.indices.filter { groups[$0] < 3 }.reduce(0) { $0 + areas[$1] }
+            let allDark = Float(dark) >= wholeLogoDark * Float(total)
+            // Dark areas of nearly one colour that touch face the plate together.
+            var root = Array(groups.indices)
+            func top(_ p: Int) -> Int {
+                var p = p
+                while root[p] != p { root[p] = root[root[p]]; p = root[p] }
+                return p
+            }
+            for (part, cell) in touching { root[top(part)] = top(label[cell]) }
+            // A thin light rim along a dark part (glass edges, bevels) doesn't stand in for the plate.
+            var plateSide = [Float](repeating: 0, count: groups.count), allSides = plateSide
+            for p in groups.indices where groups[p] < 3 {
+                var rim = 0, others = 0
+                for (cell, count) in borders[p] {
+                    let q = label[cell]
+                    others += count
+                    if groups[q] >= 3, Float(edges[q]) > rimThinness * Float(areas[q]),
+                       facing[q] > 0.1 || (areas[q] * 20 < areas[p] && facing[p] > 0.3) { rim += count }
+                }
+                plateSide[top(p)] += facing[p] * Float(edges[p]) + Float(rim)
+                allSides[top(p)] += facing[p] * Float(edges[p]) + Float(others)
+            }
+            for p in groups.indices where groups[p] < 3 && allSides[top(p)] > 0 { facing[p] = plateSide[top(p)] / allSides[top(p)] }
+            var holds = [Int](repeating: 0, count: groups.count), holdsColour = holds
+            // White or grey with something coloured on it counts as coloured.
+            var showsColour = groups.map { $0 != 3 }
+            for p in groups.indices where groups[p] != 3 && facing[p] < 0.1 && areas[p] >= 40 {
+                for q in Set(borders[p].keys.map { label[$0] }) where groups[q] == 3 && facing[q] < 0.1 { showsColour[q] = true }
+            }
+            for p in groups.indices where groups[p] >= 2 && facing[p] < 0.1 {
+                for host in Set(borders[p].keys.map { label[$0] }) where groups[host] < 3 && groups[host] < groups[p] {
+                    holds[host] += areas[p]
+                    if showsColour[p] { holdsColour[host] += areas[p] }
+                }
+            }
+            for p in groups.indices where groups[p] < 3 && (allDark || facing[p] >= facingPlate) {
+                let area = Float(areas[p]), filled = area + Float(holds[p])
+                if filled >= backdropSolidity * Float(boxes[p]) {
+                    if filled >= backdropSize * Float(n * n), Float(holdsColour[p]) >= readableInside * area { continue }
+                    if filled >= panelSize * Float(n * n), squareness[p] > 0.85, Float(holds[p]) >= readableInside * area { hasPanel = true; continue }
+                }
+                if groups[p] == 1 {
+                    kinds[p] = .flip
+                } else {
+                    // Enough for the lighter quarter of the part to read on the plate; its darker
+                    // tones read against that.
+                    let sorted = needs[p].sorted()
+                    kinds[p] = .lift
+                    lifts[p] = min(sorted[sorted.count / 4], 0.45)
+                }
+            }
+            // What is drawn inside a flipped part flips with it, or a white letter would vanish
+            // on a black badge turned white.
+            for p in groups.indices where groups[p] == 3 && kinds[p] == .fine {
+                var beside = 0, all = Int((facing[p] / max(1 - facing[p], 1e-3) * Float(borders[p].values.reduce(0, +))).rounded())
+                for (cell, count) in borders[p] {
+                    all += count
+                    if kinds[label[cell]] == .flip { beside += count }
+                }
+                if all > 0, Float(beside) / Float(all) > 0.8 { kinds[p] = .flip }
             }
         }
-        needed.sort { $0.lift < $1.lift }
-        let coloured = needed.reduce(0) { $0 + $1.weight }
-        let share = total > 0 ? coloured / total : 0
-        var sum: Float = 0
-        for n in needed {
-            sum += n.weight
-            if sum >= coloured / 4 { return (n.lift, share) }
+    }
+
+    /// `values` carried two cells out from the logo's parts onto the cells around them.
+    private static func spread(_ values: [Float], into label: [Int]) -> [Float] {
+        var out = values
+        for y in 0..<side {
+            for x in 0..<side where label[y * side + x] < 0 {
+                var sum: Float = 0, count: Float = 0
+                for ny in max(0, y - 2)...min(side - 1, y + 2) {
+                    for nx in max(0, x - 2)...min(side - 1, x + 2) where label[ny * side + nx] >= 0 { sum += values[ny * side + nx]; count += 1 }
+                }
+                if count > 0 { out[y * side + x] = sum / count }
+            }
         }
-        return (0, share)
+        return out
+    }
+
+    /// Grey turned inside out: black to near-white, white to near-black.
+    static func flipped(_ c: SIMD3<Float>) -> SIMD3<Float> {
+        let (h, s, l) = hsl(c)
+        return rgb(h, s, max(0.08, 0.95 - 0.87 * l))
     }
 
     /// The smallest amount added to every channel that makes `c` read on the plate.
     static func liftToRead(_ c: SIMD3<Float>, plateLuminance: Float) -> Float {
-        func reads(_ d: Float) -> Bool { contrast(luminance(raised(c, by: d)), plateLuminance) >= minContrast }
+        func reads(_ d: Float) -> Bool { contrast(luminance(raised(c, by: d)), plateLuminance) >= raisedContrast }
         if reads(0) { return 0 }
         var low: Float = 0, high: Float = 1
         for _ in 0..<12 {
@@ -89,28 +230,11 @@ enum ContrastFixer {
         simd_min(c + d, SIMD3(repeating: 1))
     }
 
-    static func darkShare(_ logo: Bitmap, plateLuminance: Float) -> Float {
-        var total: Float = 0, dark: Float = 0
-        for y in stride(from: 0, to: logo.height, by: 2) {
-            for x in stride(from: 0, to: logo.width, by: 2) {
-                let a = logo.alpha(x, y)
-                guard a > 0 else { continue }
-                total += a
-                if contrast(luminance(logo.rgb(x, y)), plateLuminance) < minContrast { dark += a }
-            }
-        }
-        return total > 0 ? dark / total : 0
-    }
+    static func isGrey(_ c: SIMD3<Float>) -> Bool { c.max() - c.min() < greyChroma && (hsl(c).1 < greySaturation || c.max() < 0.12) }
 
-    static func isGrey(_ c: SIMD3<Float>) -> Bool { c.max() - c.min() < greyChroma && hsl(c).1 < greySaturation }
-
-    static func lighten(_ c: SIMD3<Float>, plateLuminance: Float, greyCeiling: Float = 1) -> SIMD3<Float> {
+    /// The colour, lightened until it reads on the plate.
+    static func lighten(_ c: SIMD3<Float>, plateLuminance: Float) -> SIMD3<Float> {
         var (h, s, l) = hsl(c)
-        if isGrey(c) {
-            // Black and dark grey become their light mirror, so a black glyph turns near-white.
-            l = min(max(1 - l, 0.85), greyCeiling)
-            return rgb(h, s, l)
-        }
         while l < 1, contrast(luminance(rgb(h, s, l)), plateLuminance) < minContrast { l += 0.02 }
         return rgb(h, s, min(l, 1))
     }

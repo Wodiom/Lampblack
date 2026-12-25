@@ -14,9 +14,10 @@ import simd
 /// Light and in Dark, whatever the icon style is set to right now. It reads the bundle's own icon
 /// and ignores a custom icon on the app.
 public enum SystemDarkening {
-    /// Dock and Finder sizes. macOS doesn't treat every size alike (Visual Studio Code keeps its
-    /// light icon at 1024 px and gets a dark one at these), so a dark version at any of them counts.
-    static let pixels = [128, 256, 512]
+    /// The sizes the Dock draws icons at. macOS doesn't treat every size alike: Visual Studio Code
+    /// is dark at these and light at 1024 px, while GoPlayer and Zoho Sheet are dark at 512 px only
+    /// and stay bright in the Dock. So the icon has to be dark at every one of these.
+    static let pixels = [128, 256]
     /// Mean per-pixel difference (premultiplied RGBA, 0...1) between the Light and Dark icon above
     /// which macOS counts as having changed it. Icons it leaves alone come back identical (0);
     /// subtle changes, such as Logseq's teal plate turning black, measure about 0.027. Icons with
@@ -43,9 +44,9 @@ public enum SystemDarkening {
             guard let light = render(icon, pixels: pixels, dark: false),
                   let dark = render(icon, pixels: pixels, dark: true)
             else { return nil }
-            if difference(light, dark) >= changedBy, visibleLogoShare(light: light, dark: dark) >= minVisibleLogo { return true }
+            guard difference(light, dark) >= changedBy, visibleLogoShare(light: light, dark: dark) >= minVisibleLogo else { return false }
         }
-        return false
+        return true
     }
 
     /// The icon as macOS draws it in Dark at `pixels`, for showing next to Lampblack's.

@@ -3,6 +3,7 @@ public enum GenerateError: Error, Equatable {
     case imageEncode
     case composite
     case emptyPlate
+    case modelMissing
 }
 
 import CoreGraphics

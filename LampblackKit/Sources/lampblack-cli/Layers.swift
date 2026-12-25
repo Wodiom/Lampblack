@@ -24,7 +24,7 @@ enum Layers {
             try png(systemDark(app, pixels: 1024), to: out.appendingPathComponent("system-dark.png"))
             // macOS darkens some icons only below 1024 px (Visual Studio Code), so the
             // full-size render alone can't say what the Dock shows.
-            try png(systemDark(app, pixels: 256), to: out.appendingPathComponent("dock-dark.png"))
+            if let dock = SystemDarkening.darkIcon(of: app, pixels: 256) { try png(dock, to: out.appendingPathComponent("dock-dark.png")) }
             do {
                 let light = try AppIconSource.originalLightIcon(of: app)
                 try png(light, to: out.appendingPathComponent("light.png"))
@@ -32,7 +32,7 @@ enum Layers {
                 try png(logo.layer.cgImage(), to: out.appendingPathComponent("logo.png"))
                 let dark = try generator.generate(light: light)
                 if let image = dark.image(pixels: LogoExtractor.size) { try png(image, to: out.appendingPathComponent("dark.png")) }
-                print("\(name): \(dark.needsReview ?? (logo.hadPlate ? "ok" : "free-standing shape"))")
+                print("\(name): \(dark.needsReview ?? "ok")")
             } catch {
                 print("\(name): system icon only (\(error))")
             }
